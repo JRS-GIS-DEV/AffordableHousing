@@ -1,0 +1,894 @@
+/* Affordable Housing Site Explorer: a mockup for Montgomery County HHS.
+
+   Everything is read live from public, keyless ArcGIS services (county, HUD,
+   EPA, FEMA) straight from the browser, except the ACS tract table, which
+   scripts/build-acs.js writes to data/ because the Census API needs a key.
+
+   Sections: config, helpers, data, map and layers, layer list, site summary,
+   search, find sites, municipality profile, tabs and print. */
+(() => {
+  'use strict';
+
+  /* ---------- Config: every endpoint lives here, so a renamed service is a one-line fix ---------- */
+  const COUNTY = 'https://services1.arcgis.com/kOChldNuKsox8qZD/arcgis/rest/services';
+  const MCGIS = 'https://gis.montcopa.org/arcgis/rest/services';
+  const HUD = 'https://services.arcgis.com/VTyQ9soqVukalItT/arcgis/rest/services';
+  const SRC = {
+    munis: COUNTY + '/Montgomery_County_Municipal_Boundaries/FeatureServer/0',
+    parcels: MCGIS + '/Parcels/Montgomery_County_Parcels/FeatureServer/10',
+    address: COUNTY + '/Montgomery_County_Address_Points/FeatureServer/2',
+    landuse: COUNTY + '/Montgomery_County_Land_Use_2025/FeatureServer/0',
+    zoning: MCGIS + '/Zoning/Montgomery_County_Municipal_Zoning/FeatureServer/11',
+    sewer: COUNTY + '/Existing_Sewer_Service_Areas/FeatureServer/2',
+    water: COUNTY + '/Existing_Water_Service_Areas/FeatureServer/1',
+    flood: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28',
+    floodExport: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/export',
+    brownfields: 'https://geopub.epa.gov/arcgis/rest/services/EMEF/efpoints/MapServer/5',
+    oz: HUD + '/Opportunity_Zones/FeatureServer/13',
+    qct: HUD + '/QUALIFIED_CENSUS_TRACTS_2026/FeatureServer/0',
+    dda: HUD + '/Difficult_Development_Areas_2026/FeatureServer/0',
+    lihtc: HUD + '/LIHTC/FeatureServer/0',
+    home: HUD + '/HOME_Program_Activity/FeatureServer/0',
+    invested: COUNTY + '/MontCo_Invested_Affordable_Housing/FeatureServer/3',
+    rail: COUNTY + '/SEPTA_Rail_Stations_Montco_2050/FeatureServer/2',
+    bus: COUNTY + '/SEPTA_Bus_Routes/FeatureServer/2',
+    schools: COUNTY + '/Montgomery_County_Schools/FeatureServer/0',
+    grocery: COUNTY + '/GroceryStores/FeatureServer/0',
+    acs: 'data/acs-tracts.geojson',
+  };
+  const VACANT_CODE = 19;               // Land Use 2025 class "Vacant"
+  const NEARBY_MI = 0.5;
+  const COUNTY_BOUNDS = [[39.98, -75.72], [40.48, -75.0]];
+  /* Services that don't filter by county get this box, then are clipped to the municipal boundaries. */
+  const ENV = { geometry: '-75.72,39.98,-75.0,40.48', geometryType: 'esriGeometryEnvelope', inSR: '4326', spatialRel: 'esriSpatialRelIntersects' };
+
+  /* County brand colours and tints of them (CLAUDE.md: no new hues). */
+  const C = { cobalt: '#03425c', marigold: '#fab223', frost: '#a9dcd6', evergreen: '#223f33', gray: '#999999', linen: '#f4e3cf' };
+  const ZONING = {
+    'Residential': '#fdd17b', 'Mixed Use': '#e09b10', 'Commercial': '#6f93a3', 'Business Park/Office': '#b9cbd3',
+    'Industrial': '#8c8c8c', 'Institutional': '#a9dcd6', 'Open Space/Recreation': '#8fa199', 'No Data': '#f4e3cf',
+  };
+  const ACS_RAMP = ['#e8f4f2', '#a9dcd6', '#5fa3b0', '#2b6f8c', '#03425c'];   // Frost to Cobalt
+  const ACS_VARS = {
+    rentBurdenPct: { label: 'Renters paying 30%+ of income on rent', fmt: (v) => v + '%' },
+    severeBurdenPct: { label: 'Renters paying 50%+ of income on rent', fmt: (v) => v + '%' },
+    medIncome: { label: 'Median household income', fmt: (v) => usd(v) },
+    medRent: { label: 'Median gross rent', fmt: (v) => usd(v) },
+    renterPct: { label: 'Share of homes renter-occupied', fmt: (v) => v + '%' },
+  };
+
+  /* ---------- Helpers ---------- */
+  const $ = (s) => document.querySelector(s);
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v, d = 0) => (v == null || !Number.isFinite(+v) ? '—' : (+v).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }));
+  const usd = (v) => (v == null || !Number.isFinite(+v) ? '—' : '$' + Math.round(+v).toLocaleString('en-US'));
+  const acresOf = (f) => turf.area(f) / 4046.8564;
+  const mi = (a, b) => turf.distance(a, b, { units: 'miles' });
+
+  /* POST so long geometries never hit URL limits; a form POST is a CORS "simple request", so no preflight.
+     ArcGIS answers a bad query with HTTP 200 and an error body, so check for it. */
+  async function query(url, params) {
+    const body = new URLSearchParams({ where: '1=1', outFields: '*', outSR: '4326', f: 'geojson', ...params });
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 30000);
+    try {
+      const r = await fetch(url + '/query', { method: 'POST', body, signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (j.error) throw new Error(j.error.message || 'query error');
+      return j;
+    } finally { clearTimeout(t); }
+  }
+  /* Pages past maxRecordCount. resultOffset is only sent after the first page: the parcel
+     service returns nothing for some paged spatial queries (see the services memo). */
+  async function queryAll(url, params) {
+    const feats = [];
+    let offset = 0;
+    for (let i = 0; i < 25; i++) {
+      const p = offset ? { ...params, resultOffset: String(offset) } : params;
+      const j = await query(url, p);
+      const got = j.features || [];
+      feats.push(...got);
+      const more = j.exceededTransferLimit || (j.properties && j.properties.exceededTransferLimit);
+      if (!more || !got.length) break;
+      offset += got.length;
+    }
+    return { type: 'FeatureCollection', features: feats.filter((f) => f.geometry) };
+  }
+  const atPoint = (lng, lat) => ({ geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: '4326', spatialRel: 'esriSpatialRelIntersects' });
+
+  /* Bounding-box prefilter, then the exact test. */
+  const bboxOf = (f) => f._bb || (f._bb = turf.bbox(f));
+  function polysAt(fc, xy) {
+    if (!fc) return [];
+    const [x, y] = xy;
+    return fc.features.filter((f) => {
+      const b = bboxOf(f);
+      return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && turf.booleanPointInPolygon(xy, f);
+    });
+  }
+  const within = (fc, xy, miles) => (fc ? fc.features.filter((f) => mi(xy, f.geometry.coordinates) <= miles) : []);
+  function nearest(fc, xy) {
+    let best = null, d = Infinity;
+    if (fc) for (const f of fc.features) { const k = mi(xy, f.geometry.coordinates); if (k < d) { d = k; best = f; } }
+    return best ? { f: best, d } : null;
+  }
+
+  /* CSV with a spreadsheet-formula guard on text cells (numbers, including negative longitudes, pass as-is). */
+  function csvCell(v) {
+    if (v == null) return '';
+    if (typeof v === 'number') return String(v);
+    let s = String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function downloadCsv(name, rows) {
+    const text = rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /* ---------- Data: each source loads once, on first use ---------- */
+  const LOADERS = {
+    munis: () => queryAll(SRC.munis, { outFields: 'Name', maxAllowableOffset: '0.00005', geometryPrecision: '6' }),
+    oz: () => queryAll(SRC.oz, { where: "STATE='42' AND COUNTY='091'", outFields: 'GEOID10,TRACT' }),
+    qct: () => queryAll(SRC.qct, { where: "STATE='42' AND COUNTY='091'", outFields: 'GEOID,NAME' }),
+    dda: async () => clipPolys(await queryAll(SRC.dda, { ...ENV, outFields: 'ZCTA5,DDA_NAME,DDA_TYPE' })),
+    lihtc: () => queryAll(SRC.lihtc, { where: "STATE2KX='42' AND CNTY2KX='91'",
+      outFields: 'PROJECT,PROJ_ADD,PROJ_CTY,N_UNITS,LI_UNITS,YR_PIS,YR_ALLOC,NON_PROF,TRGT_ELD,TRGT_FAM' }),
+    home: async () => clipPoints(await queryAll(SRC.home, { ...ENV, where: "STATE='PA'",
+      outFields: 'NAME,ADDRESS,CITY,GRANTEE,TOTAL_HOME_FUND,TOTAL_UNITS,TOTAL_HOME_UNITS,COMPLETED_DT' })),
+    invested: () => queryAll(SRC.invested, { outFields: 'Project_Name,Address,Number_of_Units,Senior__Multi_family' }),
+    brownfields: () => queryAll(SRC.brownfields, { where: "state_code='PA' AND county_name='MONTGOMERY'",
+      outFields: 'primary_name,location_address,city_name,pgm_sys_id,facility_url' }),
+    rail: () => queryAll(SRC.rail, { outFields: 'STATION,LINE' }),
+    bus: () => queryAll(SRC.bus, { outFields: 'LineAbbr,LineName', maxAllowableOffset: '0.0004', geometryPrecision: '5' }),
+    schools: () => queryAll(SRC.schools, { where: "Status='Open'", outFields: 'Name,Type,School_Level,District' }),
+    grocery: () => queryAll(SRC.grocery, { outFields: 'Name' }),
+    vacant: () => queryAll(SRC.landuse, { where: 'MC_LU=' + VACANT_CODE, outFields: 'OBJECTID,Acres', maxAllowableOffset: '0.00002', geometryPrecision: '6' }),
+    sewer: () => queryAll(SRC.sewer, { outFields: 'OBJECTID', maxAllowableOffset: '0.00005', geometryPrecision: '6' }),
+    water: () => queryAll(SRC.water, { outFields: 'OBJECTID', maxAllowableOffset: '0.00005', geometryPrecision: '6' }),
+    zoning: () => queryAll(SRC.zoning, { outFields: 'Code,Name,Category,Municipality', maxAllowableOffset: '0.00005', geometryPrecision: '6' }),
+    acs: async () => { const r = await fetch(SRC.acs); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); },
+    luInfo: async () => {   // the county's own land-use classes and colours, read from the service
+      const r = await fetch(SRC.landuse + '?f=json');
+      const j = await r.json();
+      const out = {};
+      for (const u of (j.drawingInfo && j.drawingInfo.renderer.uniqueValueInfos) || []) {
+        const c = u.symbol && u.symbol.color;
+        out[u.value] = { label: u.label, color: c ? `rgb(${+c[0] | 0},${+c[1] | 0},${+c[2] | 0})` : C.gray };   // numbers only: it lands in a style attribute
+      }
+      return out;
+    },
+  };
+  const CACHE = {};
+  const getData = (name) => CACHE[name] || (CACHE[name] = LOADERS[name]().catch((e) => { delete CACHE[name]; throw e; }));
+
+  async function clipPoints(fc) {
+    const m = await getData('munis');
+    return { type: 'FeatureCollection', features: fc.features.filter((f) => polysAt(m, f.geometry.coordinates).length) };
+  }
+  async function clipPolys(fc) {
+    const m = await getData('munis');
+    return { type: 'FeatureCollection', features: fc.features.filter((f) => m.features.some((g) => turf.booleanIntersects(f, g))) };
+  }
+
+  /* ---------- Map ---------- */
+  const map = L.map('map', { zoomControl: false, minZoom: 9, maxZoom: 20, preferCanvas: false });
+  map.fitBounds(COUNTY_BOUNDS);
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+  L.control.scale({ position: 'bottomleft', metric: false }).addTo(map);
+  [['context', 405], ['zones', 410], ['flood', 415], ['elig', 420], ['sites', 430], ['matches', 435], ['parcels', 440], ['bounds', 445], ['highlight', 450]]
+    .forEach(([name, z]) => { map.createPane(name).style.zIndex = z; });
+
+  /* Basemap: OpenFreeMap's keyless Positron vector style through the maplibre-gl-leaflet bridge, as CrashViewer
+     and HomeSales do. The credit is fixed text, not read off the style, so the style can't inject markup. */
+  const OFM_CREDIT = '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> '
+    + '<a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> '
+    + 'Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+  const glOK = () => {
+    if (!(window.maplibregl && L.maplibreGL)) return false;
+    try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+  };
+  if (glOK()) {
+    L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/positron', attributionControl: { customAttribution: OFM_CREDIT },
+      canvasContextAttributes: { preserveDrawingBuffer: true } }).addTo(map);   // keeps the basemap in printouts
+  } else {
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+      { attribution: '&copy; OpenStreetMap &copy; CARTO', subdomains: 'abcd', maxNativeZoom: 19, maxZoom: 20 }).addTo(map);
+  }
+  map.attributionControl.addAttribution('HUD, EPA, FEMA, U.S. Census Bureau, Montgomery County');
+
+  /* Point symbols: shape plus colour, so no layer depends on colour alone. */
+  function shapeSvg(shape, fill, stroke, s = 14) {
+    const h = s / 2;
+    const el = {
+      circle: `<circle cx="${h}" cy="${h}" r="${h - 1.5}"/>`,
+      square: `<rect x="1.5" y="1.5" width="${s - 3}" height="${s - 3}" rx="1.5"/>`,
+      diamond: `<path d="M${h} 0.8L${s - 0.8} ${h}L${h} ${s - 0.8}L0.8 ${h}Z"/>`,
+      triangle: `<path d="M${h} 1L${s - 1} ${s - 1.5}L1 ${s - 1.5}Z"/>`,
+    }[shape];
+    return `<svg width="${s}" height="${s}" viewBox="0 0 ${s} ${s}" aria-hidden="true" focusable="false"><g fill="${fill}" stroke="${stroke}" stroke-width="1.5">${el}</g></svg>`;
+  }
+  function swatchSvg(def) {
+    if (def.shape) return shapeSvg(def.shape, def.fill, def.stroke || '#fff', 14);
+    if (def.kind === 'line') return `<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 12C6 4 12 14 19 5" fill="none" stroke="${def.style.color}" stroke-width="2.5"/></svg>`;
+    if (def.id === 'flood') return '<svg viewBox="0 0 20 16" aria-hidden="true"><rect x="1" y="1" width="18" height="14" rx="2" fill="#5fa3d9" fill-opacity="0.6" stroke="#2f6fa6"/></svg>';
+    if (def.id === 'acs') return `<svg viewBox="0 0 20 16" aria-hidden="true">${ACS_RAMP.map((c, i) => `<rect x="${1 + i * 3.6}" y="1" width="3.6" height="14" fill="${c}"/>`).join('')}</svg>`;
+    if (def.id === 'landuse' || def.id === 'zoning') {
+      const cs = def.id === 'zoning' ? Object.values(ZONING).slice(0, 4) : ['#ffff00', '#522426', '#ff5757', '#c2ffc2'];
+      return `<svg viewBox="0 0 20 16" aria-hidden="true">${cs.map((c, i) => `<rect x="${1 + (i % 2) * 9}" y="${1 + Math.floor(i / 2) * 7}" width="9" height="7" fill="${c}"/>`).join('')}</svg>`;
+    }
+    const s = def.style || {};
+    const fill = s.fill === false ? 'none' : (s.fillColor || s.color);
+    return `<svg viewBox="0 0 20 16" aria-hidden="true"><rect x="1.5" y="1.5" width="17" height="13" rx="2" fill="${fill}" fill-opacity="${s.fill === false ? 0 : Math.max(s.fillOpacity || 0.3, 0.3)}"`
+      + ` stroke="${s.stroke === false ? fill : s.color}" stroke-width="${s.stroke === false ? 0 : 1.6}"${s.dashArray ? ` stroke-dasharray="3 2"` : ''}/></svg>`;
+  }
+
+  /* Popups: every value from a service is escaped. */
+  const POPUPS = {
+    lihtc: (p) => `<h4>${esc(p.PROJECT || 'LIHTC property')}</h4><p>${esc(p.PROJ_ADD)}, ${esc(p.PROJ_CTY)}</p>`
+      + `<p>${num(p.LI_UNITS)} low-income of ${num(p.N_UNITS)} units</p><p>Placed in service ${esc(p.YR_PIS || '—')}</p>`,
+    home: (p) => `<h4>${esc(p.NAME || 'HOME-funded activity')}</h4><p>${esc(p.ADDRESS)}, ${esc(p.CITY)}</p>`
+      + `<p>${num(p.TOTAL_HOME_UNITS)} HOME units of ${num(p.TOTAL_UNITS)} · ${usd(p.TOTAL_HOME_FUND)} HOME</p><p>Grantee: ${esc(p.GRANTEE)}</p>`,
+    invested: (p) => `<h4>${esc(p.Project_Name || 'County-invested project')}</h4><p>${esc(p.Address)}</p>`
+      + `<p>${num(p.Number_of_Units)} units · ${esc(p.Senior__Multi_family || '')}</p>`,
+    brownfields: (p) => {
+      const link = /^https:\/\//i.test(p.facility_url || '') ? `<p><a href="${esc(p.facility_url)}" target="_blank" rel="noopener noreferrer">EPA record</a></p>` : '';
+      return `<h4>${esc(p.primary_name || 'Brownfield')}</h4><p>${esc(p.location_address)}, ${esc(p.city_name)}</p><p>EPA ACRES ${esc(p.pgm_sys_id)}</p>${link}`;
+    },
+    rail: (p) => `<h4>${esc(p.STATION)}</h4><p>SEPTA ${esc(p.LINE)}</p>`,
+    schools: (p) => `<h4>${esc(p.Name)}</h4><p>${esc(p.Type)} ${esc(p.School_Level)}</p><p>${esc(p.District)}</p>`,
+    grocery: (p) => `<h4>${esc(p.Name)}</h4><p>Grocery store</p>`,
+  };
+  const TITLE = { lihtc: 'PROJECT', home: 'NAME', invested: 'Project_Name', brownfields: 'primary_name', rail: 'STATION', schools: 'Name', grocery: 'Name' };
+
+  /* ---------- Layers ---------- */
+  const LAYERS = [
+    { id: 'vacant', group: 'Site screening', label: 'Vacant land (2025 land use)', data: 'vacant', pane: 'sites', on: true,
+      style: { color: C.evergreen, weight: 1, fillColor: C.evergreen, fillOpacity: 0.32 },
+      count: (fc) => `${num(fc.features.length)} parcels · ${num(fc.features.reduce((a, f) => a + (f.properties.Acres || 0), 0))} acres` },
+    { id: 'landuse', group: 'Site screening', label: 'Land use (2025)', kind: 'bbox', minZoom: 14, url: SRC.landuse, outFields: 'MC_LU', pane: 'zones' },
+    { id: 'zoning', group: 'Site screening', label: 'Zoning (by category)', kind: 'bbox', minZoom: 13, url: SRC.zoning, outFields: 'Code,Name,Category', pane: 'zones' },
+    { id: 'sewer', group: 'Site screening', label: 'Public sewer service area', data: 'sewer', pane: 'zones',
+      style: { stroke: false, fillColor: '#5fa3b0', fillOpacity: 0.3 } },
+    { id: 'water', group: 'Site screening', label: 'Public water service area', data: 'water', pane: 'zones',
+      style: { stroke: false, fillColor: C.cobalt, fillOpacity: 0.12 } },
+    { id: 'flood', group: 'Site screening', label: 'FEMA flood zones', kind: 'image', minZoom: 12 },
+    { id: 'brownfields', group: 'Site screening', label: 'Brownfields (EPA ACRES)', data: 'brownfields', shape: 'triangle', fill: '#8a5a00',
+      count: (fc) => `${fc.features.length} sites` },
+
+    { id: 'oz', group: 'Funding & eligibility', label: 'Opportunity Zones', data: 'oz', pane: 'elig', on: true,
+      style: { color: '#b77b00', weight: 2, dashArray: '6 4', fillColor: C.marigold, fillOpacity: 0.22 }, count: (fc) => `${fc.features.length} tracts` },
+    { id: 'qct', group: 'Funding & eligibility', label: 'Qualified Census Tracts (2026)', data: 'qct', pane: 'elig', on: true,
+      style: { color: C.cobalt, weight: 2, dashArray: '2 4', fillColor: C.cobalt, fillOpacity: 0.1 }, count: (fc) => `${fc.features.length} tracts` },
+    { id: 'dda', group: 'Funding & eligibility', label: 'Difficult Development Areas (2026)', data: 'dda', pane: 'elig',
+      style: { color: '#3d8a80', weight: 1.5, fillColor: C.frost, fillOpacity: 0.35 }, count: (fc) => `${fc.features.length} ZIP areas` },
+    { id: 'lihtc', group: 'Funding & eligibility', label: 'LIHTC properties', data: 'lihtc', shape: 'circle', fill: C.cobalt, on: true,
+      count: (fc) => `${fc.features.length} properties · ${num(fc.features.reduce((a, f) => a + (+f.properties.LI_UNITS || 0), 0))} low-income units` },
+    { id: 'home', group: 'Funding & eligibility', label: 'HOME-funded activities', data: 'home', shape: 'diamond', fill: C.marigold, stroke: C.cobalt, on: true,
+      count: (fc) => `${fc.features.length} activities · ${num(fc.features.reduce((a, f) => a + (+f.properties.TOTAL_HOME_UNITS || 0), 0))} HOME units` },
+    { id: 'invested', group: 'Funding & eligibility', label: 'County-invested affordable housing', data: 'invested', shape: 'square', fill: C.evergreen, on: true,
+      count: (fc) => `${fc.features.length} projects · ${num(fc.features.reduce((a, f) => a + (+f.properties.Number_of_Units || 0), 0))} units` },
+
+    { id: 'acs', group: 'Context', label: 'Housing need by census tract (ACS)', data: 'acs', pane: 'context' },
+    { id: 'rail', group: 'Context', label: 'SEPTA rail stations', data: 'rail', shape: 'square', fill: '#ffffff', stroke: C.cobalt },
+    { id: 'bus', group: 'Context', label: 'SEPTA bus routes', data: 'bus', kind: 'line', pane: 'zones', style: { color: '#4f7f93', weight: 2, opacity: 0.75 } },
+    { id: 'schools', group: 'Context', label: 'Schools', data: 'schools', shape: 'circle', fill: '#ffffff', stroke: C.evergreen },
+    { id: 'grocery', group: 'Context', label: 'Grocery stores', data: 'grocery', shape: 'triangle', fill: C.frost, stroke: C.evergreen },
+    { id: 'munis', group: 'Context', label: 'Municipal boundaries', data: 'munis', pane: 'bounds', on: true,
+      style: { color: C.cobalt, weight: 1.2, opacity: 0.75, fill: false } },
+    { id: 'parcels', group: 'Context', label: 'Parcels', kind: 'bbox', minZoom: 16, url: SRC.parcels, outFields: 'TAXPIN', pane: 'parcels', on: true,
+      style: { color: '#4d4d4d', weight: 0.7, opacity: 0.8, fill: false } },
+  ];
+  const byId = Object.fromEntries(LAYERS.map((d) => [d.id, d]));
+
+  /* Layers too big to load countywide are fetched for the view, from a zoom level up. */
+  function bboxLayer(def) {
+    const group = L.geoJSON(null, { pane: def.pane, interactive: false, style: def.styleFn || def.style });
+    let seq = 0;
+    async function refresh() {
+      if (!map.hasLayer(group)) return;
+      if (map.getZoom() < def.minZoom) { group.clearLayers(); return; }
+      const b = map.getBounds().pad(0.15);
+      const my = ++seq;
+      const degPerPx = (b.getEast() - b.getWest()) / map.getSize().x;
+      try {
+        const fc = await queryAll(def.url, {
+          outFields: def.outFields, geometry: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].join(','),
+          geometryType: 'esriGeometryEnvelope', inSR: '4326', spatialRel: 'esriSpatialRelIntersects',
+          maxAllowableOffset: String(degPerPx * 0.5), geometryPrecision: '6',
+        });
+        if (my !== seq) return;
+        group.clearLayers(); group.addData(fc); setMeta(def, '');
+      } catch (e) { if (my === seq) setMeta(def, 'Unavailable: the source did not respond', true); }
+    }
+    map.on('moveend', refresh);
+    group.on('add', refresh);
+    return group;
+  }
+
+  /* FEMA's own rendering of its flood zones, re-requested for each view. */
+  const FloodImage = L.Layer.extend({
+    onAdd(m) { this._m = m; m.on('moveend', this._update, this); this._update(); },
+    onRemove(m) { m.off('moveend', this._update, this); if (this._img) m.removeLayer(this._img); this._img = null; this._m = null; },
+    _update() {
+      const m = this._m;
+      if (!m) return;
+      if (m.getZoom() < byId.flood.minZoom) { if (this._img) { m.removeLayer(this._img); this._img = null; } return; }
+      const b = m.getBounds(), size = m.getSize();
+      const sw = L.CRS.EPSG3857.project(b.getSouthWest()), ne = L.CRS.EPSG3857.project(b.getNorthEast());
+      const p = new URLSearchParams({ bbox: [sw.x, sw.y, ne.x, ne.y].join(','), bboxSR: '3857', imageSR: '3857',
+        size: size.x + ',' + size.y, layers: 'show:28', transparent: 'true', format: 'png32', f: 'image' });
+      const img = L.imageOverlay(SRC.floodExport + '?' + p, b, { pane: 'flood', opacity: 0.6, interactive: false });
+      this._seq = (this._seq || 0) + 1;
+      const seq = this._seq;
+      img.once('load', () => {
+        if (seq !== this._seq || !this._m) { m.removeLayer(img); return; }
+        if (this._img) m.removeLayer(this._img);
+        this._img = img; setMeta(byId.flood, '');
+      });
+      img.once('error', () => { m.removeLayer(img); if (seq === this._seq) setMeta(byId.flood, 'FEMA did not respond; try again shortly', true); });
+      img.addTo(m);
+    },
+  });
+
+  function makeGeoLayer(def, fc) {
+    if (def.shape) {
+      const icon = L.divIcon({ className: 'pt-icon', html: shapeSvg(def.shape, def.fill, def.stroke || '#ffffff', 14), iconSize: [14, 14], iconAnchor: [7, 7] });
+      return L.geoJSON(fc, {
+        pointToLayer: (f, ll) => L.marker(ll, { icon, title: String(f.properties[TITLE[def.id]] || def.label), alt: def.label, riseOnHover: true }),
+        onEachFeature: (f, lyr) => lyr.bindPopup(POPUPS[def.id](f.properties)),
+      });
+    }
+    if (def.id === 'acs') return L.geoJSON(fc, { pane: def.pane, interactive: false, style: acsStyle });
+    return L.geoJSON(fc, { pane: def.pane || 'overlayPane', interactive: false, style: def.style });
+  }
+
+  /* ACS choropleth: quantile classes of the chosen variable. */
+  let acsVar = 'rentBurdenPct', acsBreaks = [];
+  function computeBreaks(fc) {
+    const vals = fc.features.map((f) => f.properties[acsVar]).filter((v) => v != null).sort((a, b) => a - b);
+    acsBreaks = [1, 2, 3, 4].map((i) => vals[Math.floor((i * vals.length) / 5)]);
+    return vals;
+  }
+  function acsStyle(f) {
+    const v = f.properties[acsVar];
+    if (v == null) return { color: '#ffffff', weight: 0.5, fillColor: '#d9d9d9', fillOpacity: 0.4 };
+    let k = 0;
+    while (k < 4 && v >= acsBreaks[k]) k++;
+    return { color: '#ffffff', weight: 0.5, fillColor: ACS_RAMP[k], fillOpacity: 0.62 };
+  }
+
+  /* ---------- Layer list ---------- */
+  function setMeta(def, text, warn) {
+    if (!def.meta) return;
+    def.meta.textContent = text || def.countText || '';
+    def.meta.classList.toggle('warn', !!warn);
+  }
+  async function ensureLayer(def) {
+    if (def.layer) return def.layer;
+    if (!def._p) {
+      def._p = (async () => {
+        if (def.kind === 'bbox') {
+          if (def.id === 'landuse') { const lu = await getData('luInfo'); def.styleFn = (f) => ({ color: '#ffffff', weight: 0.4, fillColor: (lu[f.properties.MC_LU] || {}).color || C.gray, fillOpacity: 0.6 }); }
+          if (def.id === 'zoning') def.styleFn = (f) => ({ color: '#ffffff', weight: 0.6, fillColor: ZONING[f.properties.Category] || C.linen, fillOpacity: 0.55 });
+          def.layer = bboxLayer(def);
+        } else if (def.kind === 'image') {
+          def.layer = new FloodImage();
+        } else {
+          setMeta(def, 'Loading…');
+          const fc = await getData(def.data);
+          if (def.id === 'acs') { computeBreaks(fc); renderAcsLegend(); }
+          def.layer = makeGeoLayer(def, fc);
+          def.countText = def.count ? def.count(fc) : '';
+          setMeta(def, '');
+        }
+        return def.layer;
+      })().catch((e) => { def._p = null; setMeta(def, 'Unavailable: the source did not respond', true); throw e; });
+    }
+    return def._p;
+  }
+  async function setVisible(def) {
+    if (def.legend) def.legend.hidden = !def.box.checked;
+    if (def.extraCtl) def.extraCtl.hidden = !def.box.checked;
+    try {
+      const lyr = await ensureLayer(def);
+      if (def.box.checked) lyr.addTo(map); else map.removeLayer(lyr);
+    } catch (e) {
+      console.warn(def.id, e);
+      def.box.checked = false;
+    }
+    updateZoomNotes();
+  }
+  function updateZoomNotes() {
+    for (const def of LAYERS) {
+      if (!def.minZoom || !def.box) continue;
+      if (def.box.checked && map.getZoom() < def.minZoom) setMeta(def, 'Zoom in closer to see this layer');
+      else if (!def.meta.classList.contains('warn')) setMeta(def, '');
+    }
+  }
+  map.on('zoomend', updateZoomNotes);
+
+  function legendList(items) {
+    const ul = document.createElement('ul');
+    ul.className = 'legend';
+    ul.innerHTML = items.map(([c, t]) => `<li><i style="background:${c}"></i>${esc(t)}</li>`).join('');
+    return ul;
+  }
+  function renderAcsLegend() {
+    const def = byId.acs;
+    if (!def.legend) return;
+    const f = ACS_VARS[acsVar].fmt;
+    const b = acsBreaks;
+    const items = [[ACS_RAMP[0], 'under ' + f(b[0])], [ACS_RAMP[1], f(b[0]) + ' – ' + f(b[1])], [ACS_RAMP[2], f(b[1]) + ' – ' + f(b[2])],
+      [ACS_RAMP[3], f(b[2]) + ' – ' + f(b[3])], [ACS_RAMP[4], f(b[3]) + ' and up'], ['#d9d9d9', 'no estimate']];
+    def.legend.innerHTML = legendList(items).innerHTML;
+  }
+
+  function buildLayerList() {
+    const host = $('#layer-list');
+    let groupEl = null, groupName = null;
+    for (const def of LAYERS) {
+      if (def.group !== groupName) {
+        groupName = def.group;
+        groupEl = document.createElement('div');
+        groupEl.className = 'layer-group';
+        groupEl.innerHTML = `<h3>${esc(groupName)}</h3>`;
+        host.append(groupEl);
+      }
+      const row = document.createElement('div');
+      row.className = 'layer-row';
+      const id = 'lyr-' + def.id;
+      row.innerHTML = `<input type="checkbox" id="${id}"${def.on ? ' checked' : ''}><span class="swatch">${swatchSvg(def)}</span>`
+        + `<label for="${id}">${esc(def.label)}</label><span class="meta"></span>`;
+      groupEl.append(row);
+      def.box = row.querySelector('input');
+      def.meta = row.querySelector('.meta');
+      if (def.id === 'zoning') { def.legend = legendList(Object.entries(ZONING)); row.append(def.legend); }
+      if (def.id === 'landuse') {
+        def.legend = document.createElement('ul'); def.legend.className = 'legend'; row.append(def.legend);
+        getData('luInfo').then((lu) => { def.legend.innerHTML = legendList(Object.values(lu).map((v) => [v.color, v.label])).innerHTML; }).catch(() => {});
+      }
+      if (def.id === 'acs') {
+        const sel = document.createElement('select');
+        sel.setAttribute('aria-label', 'Housing need measure');
+        sel.innerHTML = Object.entries(ACS_VARS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
+        sel.addEventListener('change', async () => {
+          acsVar = sel.value;
+          const fc = await getData('acs');
+          computeBreaks(fc); renderAcsLegend();
+          if (def.layer) def.layer.setStyle(acsStyle);
+        });
+        def.extraCtl = sel; row.append(sel);
+        def.legend = document.createElement('ul'); def.legend.className = 'legend'; row.append(def.legend);
+      }
+      def.box.addEventListener('change', () => setVisible(def));
+      if (def.legend) def.legend.hidden = !def.on;
+      if (def.extraCtl) def.extraCtl.hidden = !def.on;
+      if (def.on) setVisible(def);
+    }
+  }
+
+  /* ---------- Site summary ---------- */
+  const highlight = L.layerGroup().addTo(map);
+  let summarySeq = 0;
+  function showHighlight(geom) {
+    highlight.clearLayers();
+    if (!geom) return;
+    L.geoJSON(geom, { pane: 'highlight', interactive: false, style: { color: C.marigold, weight: 7, opacity: 0.9, fill: false } }).addTo(highlight);
+    L.geoJSON(geom, { pane: 'highlight', interactive: false, style: { color: C.cobalt, weight: 2.5, fill: true, fillColor: C.marigold, fillOpacity: 0.15 } }).addTo(highlight);
+  }
+  function flag(on, yes, no, warn) {
+    return `<li class="flag ${on ? (warn ? 'warn' : 'yes') : 'no'}">${esc(on ? yes : no)}</li>`;
+  }
+  const settled = (r) => (r.status === 'fulfilled' ? r.value : null);
+
+  async function siteSummary(latlng) {
+    const my = ++summarySeq;
+    const card = $('#summary'), body = $('#summary-body');
+    card.hidden = false;
+    body.innerHTML = '<p class="loading">Looking up this site…</p>';
+    const xy = [latlng.lng, latlng.lat];
+    const pt = atPoint(xy[0], xy[1]);
+    const noGeom = { ...pt, returnGeometry: 'false' };
+
+    const [parcelR, luR, zonR, sewerR, waterR, floodR] = await Promise.allSettled([
+      query(SRC.parcels, { ...pt, outFields: 'TAXPIN,ALTERNATEID,CALCACREAGE' }),   // no resultRecordCount: see services memo
+      query(SRC.landuse, { ...noGeom, outFields: 'MC_LU' }),
+      query(SRC.zoning, { ...noGeom, outFields: 'Code,Name,Category,Municipality' }),
+      query(SRC.sewer, { ...noGeom, outFields: 'OBJECTID' }),
+      query(SRC.water, { ...noGeom, outFields: 'OBJECTID' }),
+      query(SRC.flood, { ...noGeom, outFields: 'FLD_ZONE,ZONE_SUBTY,SFHA_TF' }),
+    ]);
+    const parcel = settled(parcelR) && settled(parcelR).features[0];
+    let address = null;
+    const pin = parcel && String(parcel.properties.TAXPIN || '').trim();
+    if (pin && /^\d{12}$/.test(pin)) {
+      try {
+        const a = await query(SRC.address, { where: `UPI='${pin}'`, outFields: 'Full_Address', returnGeometry: 'false', resultRecordCount: '3' });
+        address = a.features.map((f) => f.properties.Full_Address).filter(Boolean)[0] || null;
+      } catch { /* the address is a nicety */ }
+    }
+    const names = ['munis', 'oz', 'qct', 'dda', 'lihtc', 'home', 'invested', 'brownfields', 'rail', 'schools', 'grocery', 'acs', 'luInfo'];
+    const got = await Promise.allSettled(names.map(getData));
+    const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
+    if (my !== summarySeq) return;
+
+    showHighlight(parcel && parcel.geometry);
+    const centre = parcel && parcel.geometry ? turf.pointOnFeature(parcel).geometry.coordinates : xy;
+    const muni = polysAt(D.munis, centre)[0];
+    const lu = settled(luR) && settled(luR).features[0];
+    const luLabel = lu ? ((D.luInfo || {})[lu.properties.MC_LU] || {}).label || 'Class ' + lu.properties.MC_LU : null;
+    const zon = settled(zonR) && settled(zonR).features[0];
+    const flood = settled(floodR);
+    const fz = flood && flood.features[0];
+    const inSfha = !!(fz && fz.properties.SFHA_TF === 'T');
+    const sewer = settled(sewerR), water = settled(waterR);
+    const tract = polysAt(D.acs, centre)[0];
+    const oz = polysAt(D.oz, centre).length > 0, qct = polysAt(D.qct, centre).length > 0, dda = polysAt(D.dda, centre).length > 0;
+    const near = (k) => within(D[k], centre, NEARBY_MI);
+    const nLihtc = near('lihtc'), nHome = near('home'), nInv = near('invested'), nBf = near('brownfields');
+    const acres = parcel ? (parcel.properties.CALCACREAGE || acresOf(parcel)) : null;
+
+    const rows = [
+      ['Parcel ID', parcel ? `${esc(pin || '—')}${parcel.properties.ALTERNATEID ? ' · map ' + esc(parcel.properties.ALTERNATEID) : ''}` : 'No parcel here (street, rail or water)'],
+      ['Municipality', esc(muni ? muni.properties.Name : '—')],
+      ['Parcel size', acres != null ? num(acres, 2) + ' acres' : '—'],
+      ['Land use (2025)', luR.status === 'fulfilled' ? esc(luLabel || '—') : 'Unavailable'],
+      ['Zoning', zonR.status === 'fulfilled' ? (zon ? `${esc(zon.properties.Code)} — ${esc(zon.properties.Name)} <span class="hint-inline">(${esc(zon.properties.Category)})</span>` : 'No zoning mapped') : 'Unavailable'],
+      ['Flood zone', floodR.status === 'fulfilled' ? (fz ? `Zone ${esc(fz.properties.FLD_ZONE)}${inSfha ? ' — in the 100-year floodplain' : ''}` : 'No mapped flood hazard') : 'FEMA did not respond'],
+    ];
+    const flags = [
+      flag(oz, 'Opportunity Zone', 'Not in an OZ'),
+      flag(qct, 'Qualified Census Tract', 'Not in a QCT'),
+      flag(dda, 'Difficult Development Area', 'Not in a DDA'),
+      sewer ? flag(sewer.features.length > 0, 'Public sewer', 'No public sewer') : '',
+      water ? flag(water.features.length > 0, 'Public water', 'No public water') : '',
+      flag(inSfha, '100-year floodplain', 'Outside floodplain', true),
+      flag(nBf.length > 0, `Brownfield within ½ mi (${nBf.length})`, 'No brownfield within ½ mi', true),
+    ].join('');
+    const list = (fs, fmt) => fs.map((f) => `<li>${fmt(f.properties)} <span class="hint-inline">${num(mi(centre, f.geometry.coordinates), 2)} mi</span></li>`).join('');
+    const nearHtml = [
+      list(nLihtc, (p) => `LIHTC: ${esc(p.PROJECT)} (${num(p.LI_UNITS)} low-income units)`),
+      list(nHome, (p) => `HOME: ${esc(p.NAME || p.ADDRESS)} (${num(p.TOTAL_HOME_UNITS)} units)`),
+      list(nInv, (p) => `County-invested: ${esc(p.Project_Name)} (${num(p.Number_of_Units)} units)`),
+      list(nBf, (p) => `Brownfield: ${esc(p.primary_name)}`),
+    ].join('') || '<li>None of the mapped affordable housing or brownfields</li>';
+    const access = [['rail', 'Nearest rail station', (p) => `${esc(p.STATION)} <span class="hint-inline">(${esc(p.LINE)})</span>`],
+      ['schools', 'Nearest school', (p) => esc(p.Name)], ['grocery', 'Nearest grocery', (p) => esc(p.Name)]]
+      .map(([k, label, fmt]) => { const n = nearest(D[k], centre); return [label, n ? `${fmt(n.f.properties)} — ${num(n.d, 1)} mi` : '—']; });
+    const t = tract && tract.properties;
+    const acsRows = t ? [['Median household income', usd(t.medIncome)], ['Median gross rent', usd(t.medRent)],
+      ['Renter households', `${num(t.renterHH)} (${t.renterPct == null ? '—' : t.renterPct + '%'} of homes)`],
+      ['Renters paying 30%+', t.rentBurdenPct == null ? '—' : t.rentBurdenPct + '%'], ['Renters paying 50%+', t.severeBurdenPct == null ? '—' : t.severeBurdenPct + '%']] : [];
+    const dl = (rs) => `<dl>${rs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
+
+    body.innerHTML = `<p><strong>${esc(address || (parcel ? 'No address point on this parcel' : 'Map location'))}</strong></p>`
+      + dl(rows) + `<ul class="flags" aria-label="Site flags">${flags}</ul>`
+      + `<h3>Within ½ mile</h3><ul class="nearby">${nearHtml}</ul>`
+      + `<h3>Access</h3>${dl(access)}`
+      + (t ? `<h3>Census tract ${esc(t.tract)} (ACS 5-year)</h3>${dl(acsRows)}` : '')
+      + '<p class="note">Flags are tested at a point inside the parcel. Distances are straight-line. Confirm zoning and flood status with the municipality and FEMA before any decision.</p>';
+  }
+  map.on('click', (e) => siteSummary(e.latlng));
+  $('#summary-close').addEventListener('click', () => { $('#summary').hidden = true; highlight.clearLayers(); });
+
+  /* ---------- Search: county address points (UPI = parcel TAXPIN) or a 12-digit parcel ID ---------- */
+  const sInput = $('#search-input'), sList = $('#search-results');
+  let sTimer = 0, sSeq = 0;
+  function goTo(latlng, zoom) { map.setView(latlng, zoom || 18); siteSummary(latlng); }
+  sInput.addEventListener('input', () => { clearTimeout(sTimer); sTimer = setTimeout(runSearch, 300); });
+  sInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { const b = sList.querySelector('button'); if (b) { e.preventDefault(); b.focus(); } }
+    if (e.key === 'Escape') { sList.hidden = true; }
+  });
+  sList.addEventListener('keydown', (e) => {
+    const items = [...sList.querySelectorAll('button')];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' && i < items.length - 1) { e.preventDefault(); items[i + 1].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? items[i - 1] : sInput).focus(); }
+    if (e.key === 'Escape') { sList.hidden = true; sInput.focus(); }
+  });
+  async function runSearch() {
+    const raw = sInput.value.trim();
+    const my = ++sSeq;
+    if (raw.length < 3) { sList.hidden = true; return; }
+    const digits = raw.replace(/\D/g, '');
+    let items = [];
+    try {
+      if (/^\d[\d\s-]*$/.test(raw) && digits.length === 12) {
+        const fc = await query(SRC.parcels, { where: `TAXPIN='${digits}'`, outFields: 'TAXPIN' });
+        items = fc.features.map((f) => ({ text: 'Parcel ' + f.properties.TAXPIN, ll: turf.pointOnFeature(f).geometry.coordinates }));
+      } else {
+        const safe = raw.toUpperCase().replace(/[^A-Z0-9 .#-]/g, '').replace(/\s+/g, ' ');   // no quotes reach the WHERE clause
+        if (safe.length < 3) { sList.hidden = true; return; }
+        const fc = await query(SRC.address, { where: `UPPER(Full_Address) LIKE '${safe}%'`, outFields: 'Full_Address', resultRecordCount: '8', orderByFields: 'Full_Address' });
+        items = fc.features.filter((f) => f.geometry).map((f) => ({ text: f.properties.Full_Address, ll: f.geometry.coordinates }));
+      }
+    } catch { items = null; }
+    if (my !== sSeq) return;
+    sList.hidden = false;
+    if (!items) { sList.innerHTML = '<li class="empty">Search is unavailable right now.</li>'; return; }
+    if (!items.length) { sList.innerHTML = '<li class="empty">No matches.</li>'; return; }
+    sList.innerHTML = '';
+    for (const it of items) {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = it.text;
+      b.addEventListener('click', () => { sList.hidden = true; sInput.value = it.text; goTo(L.latLng(it.ll[1], it.ll[0])); });
+      li.append(b); sList.append(li);
+    }
+  }
+
+  /* ---------- Find sites ---------- */
+  const matchLayer = L.geoJSON(null, { pane: 'matches', interactive: false,
+    style: { color: C.cobalt, weight: 2.5, fillColor: C.marigold, fillOpacity: 0.6 } }).addTo(map);
+  let SITES = null, lastMatches = [], floodFc = null;
+  const status = (html) => { $('#find-status').innerHTML = html; };
+
+  async function prepareSites() {
+    if (SITES) return SITES;
+    status('Loading vacant land, zoning, sewer and water areas (about 4 MB, first search only)…');
+    const names = ['vacant', 'munis', 'oz', 'qct', 'dda', 'rail', 'sewer', 'water', 'zoning'];
+    const got = await Promise.allSettled(names.map(getData));
+    const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
+    if (!D.vacant || !D.munis) throw new Error('vacant land or municipal boundaries did not load');
+    SITES = D.vacant.features.map((f) => {
+      const xy = turf.pointOnFeature(f).geometry.coordinates;
+      const z = polysAt(D.zoning, xy)[0];
+      const r = nearest(D.rail, xy);
+      const m = polysAt(D.munis, xy)[0];
+      return {
+        f, xy, id: f.properties.OBJECTID,
+        acres: f.properties.Acres != null ? +f.properties.Acres : acresOf(f),
+        muni: m ? m.properties.Name : 'Outside county boundary',
+        oz: polysAt(D.oz, xy).length > 0, qct: polysAt(D.qct, xy).length > 0, dda: polysAt(D.dda, xy).length > 0,
+        sewer: D.sewer ? polysAt(D.sewer, xy).length > 0 : null, water: D.water ? polysAt(D.water, xy).length > 0 : null,
+        zCat: z ? z.properties.Category : null, zCode: z ? z.properties.Code : null,
+        railMi: r ? r.d : null, railName: r ? r.f.properties.STATION : null, flood: undefined,
+      };
+    });
+    const missing = names.filter((n) => !D[n]);
+    status(missing.length ? `Ready, but these did not load and their filters are skipped: ${esc(missing.join(', '))}.` : '');
+    return SITES;
+  }
+
+  /* The floodplain test uses each site's whole shape against FEMA's 100-year zones (about 2.5 MB), fetched in
+     tiles on first use. One tile at a time, with a retry: FEMA drops connections when several arrive at once. */
+  async function loadFlood() {
+    if (floodFc) return floodFc;
+    const [w, s, e, n] = [-75.72, 39.98, -75.0, 40.48];
+    const feats = [];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
+      const x0 = w + ((e - w) * i) / 3, x1 = w + ((e - w) * (i + 1)) / 3, y0 = s + ((n - s) * j) / 2, y1 = s + ((n - s) * (j + 1)) / 2;
+      const params = { where: "SFHA_TF='T'", outFields: 'FLD_ZONE', geometry: [x0, y0, x1, y1].join(','),
+        geometryType: 'esriGeometryEnvelope', inSR: '4326', spatialRel: 'esriSpatialRelIntersects', maxAllowableOffset: '0.0001', geometryPrecision: '5' };
+      status(`Fetching FEMA 100-year flood zones, part ${i * 2 + j + 1} of 6 (first time only)…`);
+      let part;
+      for (let attempt = 0; ; attempt++) {
+        try { part = await queryAll(SRC.flood, params); break; } catch (err) {
+          if (attempt >= 2) throw err;
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        }
+      }
+      feats.push(...part.features);
+    }
+    floodFc = { type: 'FeatureCollection', features: feats };
+    return floodFc;
+  }
+  function siteInFlood(site) {
+    const a = bboxOf(site.f);
+    return floodFc.features.some((z) => {
+      const b = bboxOf(z);
+      return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1] && turf.booleanIntersects(site.f, z);
+    });
+  }
+
+  function readFilter() {
+    const zc = [...document.querySelectorAll('#f-zoning input:checked')].map((i) => i.value);
+    return {
+      muni: $('#f-muni').value, minAcres: Math.max(0, +$('#f-acres').value || 0), zoning: zc,
+      oz: $('#f-oz').checked, qct: $('#f-qct').checked, dda: $('#f-dda').checked,
+      sewer: $('#f-sewer').checked, water: $('#f-water').checked, flood: $('#f-flood').checked,
+      railMi: $('#f-rail').value ? +$('#f-rail').value : null,
+    };
+  }
+  function describeFilter(q) {
+    const parts = [`vacant, ${q.minAcres}+ acres`, q.muni || 'countywide'];
+    if (q.zoning.length) parts.push('zoned ' + q.zoning.join('/'));
+    if (q.oz) parts.push('in an OZ'); if (q.qct) parts.push('in a QCT'); if (q.dda) parts.push('in a DDA');
+    if (q.sewer) parts.push('public sewer'); if (q.water) parts.push('public water'); if (q.flood) parts.push('outside floodplain');
+    if (q.railMi) parts.push(`within ${q.railMi} mi of rail`);
+    return parts.join(' · ');
+  }
+
+  $('#find-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#find-run');
+    btn.disabled = true;
+    try {
+      const sites = await prepareSites();
+      const q = readFilter();
+      let floodOk = true;
+      if (q.flood) {
+        try { await loadFlood(); } catch { floodOk = false; }
+      }
+      const out = sites.filter((s) => {
+        if (s.acres < q.minAcres) return false;
+        if (q.muni && s.muni !== q.muni) return false;
+        if (q.zoning.length && !q.zoning.includes(s.zCat)) return false;
+        if (q.oz && !s.oz) return false;
+        if (q.qct && !s.qct) return false;
+        if (q.dda && !s.dda) return false;
+        if (q.sewer && s.sewer === false) return false;
+        if (q.water && s.water === false) return false;
+        if (q.railMi != null && !(s.railMi != null && s.railMi <= q.railMi)) return false;
+        if (q.flood && floodOk) { if (s.flood === undefined) s.flood = siteInFlood(s); if (s.flood) return false; }
+        return true;
+      }).sort((a, b) => b.acres - a.acres);
+      lastMatches = out;
+      lastMatches.query = q;
+      matchLayer.clearLayers();
+      matchLayer.addData({ type: 'FeatureCollection', features: out.map((s) => s.f) });
+      if (out.length) map.fitBounds(matchLayer.getBounds().pad(0.1), { maxZoom: 16 });
+      status(floodOk ? '' : 'FEMA did not respond, so the floodplain filter was skipped this time.');
+      renderResults(out, q);
+    } catch (err) {
+      console.warn(err);
+      status('Could not load the site data. Check the connection and try again.');
+    } finally { btn.disabled = false; }
+  });
+  $('#find-reset').addEventListener('click', () => {
+    $('#find-form').reset();
+    matchLayer.clearLayers(); lastMatches = []; $('#find-results').innerHTML = ''; status('');
+  });
+
+  function renderResults(out, q) {
+    const host = $('#find-results');
+    const total = out.reduce((a, s) => a + s.acres, 0);
+    const byMuni = new Map();
+    for (const s of out) { const m = byMuni.get(s.muni) || { n: 0, ac: 0 }; m.n++; m.ac += s.acres; byMuni.set(s.muni, m); }
+    const muniRows = [...byMuni.entries()].sort((a, b) => b[1].ac - a[1].ac);
+    host.innerHTML = `<p class="status"><strong>${num(out.length)} sites</strong> match: ${esc(describeFilter(q))}</p>`
+      + `<div class="kpis"><div class="kpi"><b>${num(out.length)}</b><span>vacant sites</span></div>`
+      + `<div class="kpi"><b>${num(total, 1)}</b><span>total acres</span></div>`
+      + `<div class="kpi"><b>${num(byMuni.size)}</b><span>municipalities</span></div></div>`
+      + '<div class="result-tools"><button type="button" id="r-csv">Export CSV</button><button type="button" id="r-print">Print results</button></div>'
+      + (out.length ? `<table class="stats"><caption>By municipality</caption><thead><tr><th scope="col">Municipality</th><th scope="col" class="n">Sites</th><th scope="col" class="n">Acres</th></tr></thead><tbody>`
+        + muniRows.map(([m, v]) => `<tr><td>${esc(m)}</td><td class="n">${num(v.n)}</td><td class="n">${num(v.ac, 1)}</td></tr>`).join('')
+        + '</tbody></table>'
+        + `<h3 class="sub">Largest sites${out.length > 100 ? ' (top 100)' : ''}</h3><ul class="site-list" id="r-list"></ul>` : '<p class="note">Try fewer criteria or a smaller minimum size.</p>');
+    const list = $('#r-list');
+    if (list) {
+      for (const s of out.slice(0, 100)) {
+        const li = document.createElement('li');
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = `${num(s.acres, 2)} ac · ${s.muni}${s.zCat ? ' · ' + s.zCat + (s.zCode ? ' (' + s.zCode + ')' : '') : ''}`;
+        b.addEventListener('click', () => {
+          map.fitBounds(L.geoJSON(s.f).getBounds().pad(0.4), { maxZoom: 18 });
+          siteSummary(L.latLng(s.xy[1], s.xy[0]));
+        });
+        li.append(b); list.append(li);
+      }
+    }
+    $('#r-csv').addEventListener('click', () => {
+      const yn = (v) => (v == null ? '' : v ? 'Y' : 'N');
+      downloadCsv('vacant-sites.csv', [
+        ['land_use_id', 'municipality', 'acres', 'zoning_category', 'zoning_code', 'opportunity_zone', 'qct', 'dda',
+          'public_sewer', 'public_water', 'in_100yr_floodplain', 'nearest_rail_station', 'rail_miles', 'lat', 'lon'],
+        ...out.map((s) => [s.id, s.muni, +s.acres.toFixed(2), s.zCat, s.zCode, yn(s.oz), yn(s.qct), yn(s.dda), yn(s.sewer), yn(s.water),
+          s.flood === undefined ? '' : yn(s.flood), s.railName, s.railMi == null ? null : +s.railMi.toFixed(2), +s.xy[1].toFixed(6), +s.xy[0].toFixed(6)]),
+        [], ['Filter: ' + describeFilter(q)], ['Sources: Montgomery County Land Use 2025, Municipal Zoning, Sewer/Water Service Areas; HUD; FEMA NFHL; SEPTA. Exported ' + new Date().toLocaleDateString('en-US')],
+      ]);
+    });
+    $('#r-print').addEventListener('click', () => printPage(false));
+  }
+
+  /* ---------- Municipality profile ---------- */
+  async function renderProfile(name) {
+    const host = $('#muni-profile');
+    if (!name) { host.innerHTML = ''; return; }
+    host.innerHTML = '<p class="loading">Building the profile…</p>';
+    const names = ['munis', 'vacant', 'lihtc', 'home', 'invested', 'brownfields', 'rail', 'schools', 'grocery', 'oz', 'qct', 'dda', 'acs', 'sewer'];
+    const got = await Promise.allSettled(names.map(getData));
+    const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
+    if ($('#m-muni').value !== name) return;
+    const m = D.munis && D.munis.features.find((f) => f.properties.Name === name);
+    if (!m) { host.innerHTML = '<p class="note">Municipal boundaries did not load.</p>'; return; }
+    map.fitBounds(L.geoJSON(m).getBounds(), { padding: [20, 20] });
+    showHighlight(m.geometry);
+
+    const inM = (xy) => polysAt({ features: [m] }, xy).length > 0;
+    const pts = (k) => (D[k] ? D[k].features.filter((f) => inM(f.geometry.coordinates)) : null);
+    const sum = (fs, key) => fs.reduce((a, f) => a + (+f.properties[key] || 0), 0);
+    const area = acresOf(m);
+    const vac = D.vacant ? D.vacant.features.filter((f) => inM(turf.pointOnFeature(f).geometry.coordinates)) : null;
+    const vacAc = vac ? sum(vac, 'Acres') : null;
+    const vacSewer = vac && D.sewer ? vac.filter((f) => polysAt(D.sewer, turf.pointOnFeature(f).geometry.coordinates).length).reduce((a, f) => a + (+f.properties.Acres || 0), 0) : null;
+    const lihtc = pts('lihtc'), home = pts('home'), inv = pts('invested');
+    const coverage = (k) => {
+      if (!D[k]) return null;
+      let ac = 0;
+      for (const z of D[k].features) {
+        try { const x = turf.intersect(turf.featureCollection([m, z])); if (x) ac += acresOf(x); } catch { /* bad ring: skip */ }
+      }
+      return (100 * ac) / area;
+    };
+    const tracts = D.acs ? D.acs.features.filter((t) => inM(turf.pointOnFeature(t).geometry.coordinates)) : [];
+    const w = tracts.filter((t) => t.properties.rentBurdenPct != null && t.properties.renterHH);
+    const wSum = w.reduce((a, t) => a + t.properties.renterHH, 0);
+    const burden = wSum ? w.reduce((a, t) => a + t.properties.rentBurdenPct * t.properties.renterHH, 0) / wSum : null;
+    const incomes = tracts.map((t) => t.properties.medIncome).filter((v) => v != null);
+    const c = (v) => (v == null ? '—' : num(v));
+    const pct = (v) => (v == null ? '—' : num(v, 1) + '%');
+
+    const rows = {
+      land: [['Land area', num(area) + ' acres'], ['Vacant land (2025)', vac ? `${num(vac.length)} parcels · ${num(vacAc, 1)} acres` : '—'],
+        ['Vacant acres with public sewer', vacSewer == null ? '—' : num(vacSewer, 1)], ['Brownfields (EPA)', c(pts('brownfields') && pts('brownfields').length)]],
+      housing: [['LIHTC properties', lihtc ? `${lihtc.length} · ${num(sum(lihtc, 'LI_UNITS'))} low-income units` : '—'],
+        ['HOME activities', home ? `${home.length} · ${num(sum(home, 'TOTAL_HOME_UNITS'))} units · ${usd(sum(home, 'TOTAL_HOME_FUND'))}` : '—'],
+        ['County-invested projects', inv ? `${inv.length} · ${num(sum(inv, 'Number_of_Units'))} units` : '—']],
+      elig: [['Area in Opportunity Zones', pct(coverage('oz'))], ['Area in QCTs (2026)', pct(coverage('qct'))], ['Area in DDAs (2026)', pct(coverage('dda'))]],
+      need: [['Census tracts', String(tracts.length)], ['Renters paying 30%+ of income', pct(burden)],
+        ['Median household income', incomes.length ? (incomes.length > 1 ? `${usd(Math.min(...incomes))} – ${usd(Math.max(...incomes))}` : usd(incomes[0])) : '—']],
+      access: [['SEPTA rail stations', c(pts('rail') && pts('rail').length)], ['Schools', c(pts('schools') && pts('schools').length)], ['Grocery stores', c(pts('grocery') && pts('grocery').length)]],
+    };
+    const table = (cap, rs) => `<table class="stats"><caption>${esc(cap)}</caption><tbody>${rs.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td class="n">${esc(v)}</td></tr>`).join('')}</tbody></table>`;
+    host.innerHTML = `<div class="kpis"><div class="kpi"><b>${vac ? num(vacAc, 0) : '—'}</b><span>vacant acres</span></div>`
+      + `<div class="kpi"><b>${lihtc ? num(sum(lihtc, 'LI_UNITS')) : '—'}</b><span>LIHTC units</span></div>`
+      + `<div class="kpi"><b>${pct(burden)}</b><span>renters cost-burdened</span></div></div>`
+      + table('Land', rows.land) + table('Affordable housing already here', rows.housing) + table('Funding eligibility', rows.elig)
+      + table('Housing need (ACS 5-year)', rows.need) + table('Access', rows.access)
+      + '<div class="result-tools"><button type="button" id="m-csv">Export CSV</button><button type="button" id="m-print">Print profile</button></div>'
+      + '<p class="note">Tract figures use tracts whose interior point is in the municipality; the cost-burden share is weighted by renter households.</p>';
+    $('#m-csv').addEventListener('click', () => downloadCsv(`${name.replace(/[^A-Za-z0-9]+/g, '-')}-profile.csv`,
+      [['municipality', 'section', 'measure', 'value'], ...Object.entries(rows).flatMap(([sec, rs]) => rs.map(([k, v]) => [name, sec, k, v]))]));
+    $('#m-print').addEventListener('click', () => printPage(false));
+  }
+  $('#m-muni').addEventListener('change', (e) => renderProfile(e.target.value));
+
+  /* ---------- Tabs ---------- */
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  function selectTab(tab) {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    }
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => selectTab(t));
+    t.addEventListener('keydown', (e) => {
+      const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (k) { e.preventDefault(); const n = tabs[(i + k + tabs.length) % tabs.length]; selectTab(n); n.focus(); }
+    });
+  });
+
+  /* ---------- Print ---------- */
+  function printPage(summaryOnly) {
+    document.body.classList.toggle('print-summary', !!summaryOnly);
+    window.print();
+  }
+  $('#summary-print').addEventListener('click', () => printPage(true));
+  window.addEventListener('beforeprint', () => map.invalidateSize());
+  window.addEventListener('afterprint', () => { document.body.classList.remove('print-summary'); map.invalidateSize(); });
+
+  /* ---------- Start ---------- */
+  buildLayerList();
+  for (const cat of Object.keys(ZONING).filter((k) => k !== 'No Data')) {
+    const l = document.createElement('label');
+    l.innerHTML = `<input type="checkbox" value="${esc(cat)}"> ${esc(cat)}`;
+    $('#f-zoning').append(l);
+  }
+  getData('munis').then((fc) => {
+    const names = fc.features.map((f) => f.properties.Name).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    for (const sel of [$('#f-muni'), $('#m-muni')]) for (const n of names) sel.append(new Option(n, n));
+  }).catch(() => { status('Municipal boundaries did not load; the municipality lists are empty.'); });
+  /* Warm the small point layers the site summary uses, so the first click is quick. */
+  ['oz', 'qct', 'dda', 'lihtc', 'home', 'invested', 'brownfields', 'rail', 'schools', 'grocery', 'acs', 'luInfo'].forEach((n) => getData(n).catch(() => {}));
+})();

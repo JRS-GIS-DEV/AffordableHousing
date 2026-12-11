@@ -1,0 +1,240 @@
+/* ===== County map banner (montco-brand-gis banner.css) ===== */
+/* County map banner: Cobalt bar, white horizontal logo, divided uppercase title, Marigold rule underneath.
+   From Born Abroad (ForeignBornACS); the waves and their placement are HomeSales's. The bar carries the Roads & Bridges
+   hub's waves, redrawn for the bar's shape, on a darkened Cobalt gradient. The banner is Cobalt in light and dark themes
+   alike, so these tokens get no dark override. */
+:root {
+  --header-bg: #03425c;                     /* Cobalt: fallback under the gradient */
+  --header-ground: linear-gradient(180deg, #033a52, #021f2d);   /* Cobalt, darkened: the hub's page */
+  --header-waves: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 120' preserveAspectRatio='none'%3E%3Cpath fill='rgba(10,85,119,0.35)' d='M0 86C200 64 420 58 640 74S1060 116 1260 98S1400 70 1440 72V120H0Z'/%3E%3Cpath fill='rgba(169,220,214,0.06)' d='M0 104C260 88 500 92 760 106S1180 116 1440 96V120H0Z'/%3E%3Cpath fill='rgba(169,220,214,0.06)' d='M300 120C560 108 820 70 1060 36S1340 4 1440 2V30C1300 34 1160 58 980 86S620 116 460 120Z'/%3E%3Cpath fill='rgba(169,220,214,0.05)' d='M640 120C860 104 1060 70 1240 50S1400 34 1440 32V44C1380 48 1300 60 1180 80S900 114 760 120Z'/%3E%3C/svg%3E");   /* banner-shaped (1440x120), so the curves aren't squashed */
+  --header-waves-clear: 36rem;              /* no waves left of this: clears the logo and a typical title */
+  --header-waves-full: 48rem;               /* waves at full strength from here */
+  --header-title: #ffffff;                  /* 7.4:1 even where every wave layer overlaps */
+  --header-rule: rgba(255, 255, 255, 0.35); /* divider between logo and title */
+  --header-accent: #fab223;                 /* Marigold rule */
+  --header-height: 5.5rem;
+  --font-display: "Montserrat", "Segoe UI", sans-serif;
+  --shadow: 0 2px 10px rgba(34, 63, 51, 0.14);
+}
+
+/* Page shell: banner on top, the map area fills the rest of the window */
+html, body { height: 100%; margin: 0; }
+.shell { height: 100%; display: flex; flex-direction: column; }
+.app { flex: 1; min-height: 0; display: flex; }
+
+/* z-index 1001 keeps the banner and its shadow above Leaflet's controls (1000) */
+.app-header { flex: none; display: flex; align-items: center; gap: 1rem; height: var(--header-height); padding: 0 1rem; box-sizing: border-box;
+  background: var(--header-ground) var(--header-bg); border-bottom: 4px solid var(--header-accent); box-shadow: var(--shadow); position: relative; z-index: 1001; }
+/* The waves stay clear of the logo and title: none to --header-waves-clear, fading in by --header-waves-full.
+   z-index -1 keeps them over the gradient but under the logo and title. */
+.app-header::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--header-waves) center bottom / 100% 100% no-repeat;
+  -webkit-mask-image: linear-gradient(90deg, transparent var(--header-waves-clear), #000 var(--header-waves-full));
+  mask-image: linear-gradient(90deg, transparent var(--header-waves-clear), #000 var(--header-waves-full)); }
+.app-logo { height: 4.2rem; width: auto; flex: none; }
+.app-title { margin: 0; padding-left: 1rem; border-left: 2px solid var(--header-rule); font-family: var(--font-display);
+  font-size: clamp(1rem, 1.5vw, 1.35rem); font-weight: 600; line-height: 1.1; letter-spacing: 0.06em; text-transform: uppercase; color: var(--header-title); }
+
+@media (max-width: 720px) {
+  .shell { height: auto; }
+  .app-header { height: auto; padding-block: 0.5rem; }
+  .app-logo { height: 3.2rem; }
+}
+
+/* ===== Brand panels (montco-brand-gis panels.css) ===== */
+/* Panel waves: the Roads & Bridges hub's swoops on a Cobalt gradient, for side panels, floating cards, tool boxes and
+   strips. From HomeSales. Add class="brand-panel" to any panel; the waves stretch to its size.
+   Light: a pale Cobalt gradient (6% to 13% Cobalt on white) with Cobalt and Frost waves.
+   Dark: the hub's darkened Cobalt gradient with Cobalt and Frost wave tints, and the panel's controls and dividers on
+   Cobalt and Frost tints so they don't sit as grey boxes on blue.
+   Contrast figures are at the darkest spot: wave, plus hover where one can sit. */
+:root {
+  --side-ground: linear-gradient(180deg, #f0f4f5, #dee6ea);
+  --side-waves: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 800' preserveAspectRatio='none'%3E%3Cpath fill='rgba(3,66,92,0.08)' d='M0 640C260 560 520 520 820 560S1260 660 1440 600V800H0Z'/%3E%3Cpath fill='rgba(169,220,214,0.4)' d='M0 700C300 640 640 660 940 700S1300 740 1440 690V800H0Z'/%3E%3Cpath fill='rgba(3,66,92,0.05)' d='M560 800C760 560 1040 300 1440 120V320C1120 460 900 640 760 800Z'/%3E%3C/svg%3E");
+  /* Brand-coloured text and icons on a panel. Marigold and Frost only read on the dark ground, so light uses Cobalt. */
+  --strip-ink: #03425c;   /* Cobalt: 6.7:1 or better on the light ground */
+  --strip-pick: #03425c;  /* the picked item */
+}
+.brand-panel {
+  --panel: #ffffff;                      /* selects, buttons and toggles inside the panel */
+  --ink: #0b1b24;
+  --ink-muted: #41505a;                  /* 5.3:1 at the darkest spot, 8.3:1 on white controls */
+  --hover: rgba(3, 66, 92, 0.06);        /* Cobalt tint, so hovers show on the tinted ground */
+  --line: rgba(3, 66, 92, 0.16);
+  background: var(--side-waves) center bottom / 100% 100% no-repeat, var(--side-ground);
+  color: var(--ink);
+}
+
+/* Dark theme: follows the system unless the page sets data-theme="light"; data-theme="dark" forces it. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --side-ground: linear-gradient(180deg, #033a52, #021f2d);   /* Cobalt, darkened: the hub's page */
+    --side-waves: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 800' preserveAspectRatio='none'%3E%3Cpath fill='rgba(10,85,119,0.35)' d='M0 640C260 560 520 520 820 560S1260 660 1440 600V800H0Z'/%3E%3Cpath fill='rgba(169,220,214,0.05)' d='M0 700C300 640 640 660 940 700S1300 740 1440 690V800H0Z'/%3E%3Cpath fill='rgba(169,220,214,0.04)' d='M560 800C760 560 1040 300 1440 120V320C1120 460 900 640 760 800Z'/%3E%3C/svg%3E");
+    --strip-ink: #a9dcd6;   /* Frost: 5.6:1 or better on the dark ground */
+    --strip-pick: #fab223;  /* Marigold: 4.6:1 or better */
+  }
+  :root:not([data-theme="light"]) .brand-panel {
+    --panel: #063f57;                    /* hub card Cobalt: ink 10:1, ink-muted 6.2:1 */
+    --ink: #eef3f5;
+    --ink-muted: #b4c1c8;
+    --hover: rgba(169, 220, 214, 0.1);   /* Frost tint */
+    --line: rgba(169, 220, 214, 0.22);
+  }
+}
+:root[data-theme="dark"] {
+  --side-ground: linear-gradient(180deg, #033a52, #021f2d);
+  --side-waves: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 800' preserveAspectRatio='none'%3E%3Cpath fill='rgba(10,85,119,0.35)' d='M0 640C260 560 520 520 820 560S1260 660 1440 600V800H0Z'/%3E%3Cpath fill='rgba(169,220,214,0.05)' d='M0 700C300 640 640 660 940 700S1300 740 1440 690V800H0Z'/%3E%3Cpath fill='rgba(169,220,214,0.04)' d='M560 800C760 560 1040 300 1440 120V320C1120 460 900 640 760 800Z'/%3E%3C/svg%3E");
+  --strip-ink: #a9dcd6;
+  --strip-pick: #fab223;
+}
+:root[data-theme="dark"] .brand-panel {
+  --panel: #063f57;
+  --ink: #eef3f5;
+  --ink-muted: #b4c1c8;
+  --hover: rgba(169, 220, 214, 0.1);
+  --line: rgba(169, 220, 214, 0.22);
+}
+
+/* ===== Affordable Housing Site Explorer ===== */
+body { font: 14px/1.45 var(--font-display); color: #0b1b24; }
+button, input, select { font: inherit; }
+:focus-visible { outline: 3px solid #03425c; outline-offset: 2px; }
+
+/* Banner extras. The title is long, so the waves start further right (skill rule: move both, ~12rem apart). */
+.app-header { --header-waves-clear: 44rem; --header-waves-full: 56rem; }
+.app-badge { margin-left: 0.25rem; padding: 0.1rem 0.5rem; border: 1.5px solid #fab223; border-radius: 999px;
+  color: #fab223; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Side panel */
+.side { flex: none; width: 24rem; max-width: 100%; display: flex; flex-direction: column; gap: 0.75rem;
+  padding: 0.9rem 1rem 1rem; box-sizing: border-box; overflow-y: auto; border-right: 1px solid var(--line); }
+.side label, .side legend { font-weight: 600; font-size: 0.85rem; }
+.hint, .hint-inline { color: var(--ink-muted); font-size: 0.8rem; font-weight: 400; }
+.hint { margin: 0.25rem 0 0; }
+.credit { margin-top: auto; padding-top: 0.75rem; font-size: 0.72rem; color: var(--ink-muted); border-top: 1px solid var(--line); }
+
+.side input[type="search"], .side input[type="number"], .side select {
+  width: 100%; box-sizing: border-box; margin-top: 0.25rem; padding: 0.4rem 0.55rem;
+  color: var(--ink); background: var(--panel); border: 1px solid rgba(3, 66, 92, 0.45); border-radius: 6px; }
+.side button { color: var(--ink); background: var(--panel); border: 1px solid rgba(3, 66, 92, 0.45); border-radius: 6px;
+  padding: 0.35rem 0.75rem; cursor: pointer; }
+.side button:hover { background: #e6eef1; }
+.side button.primary { background: #03425c; border-color: #03425c; color: #fff; font-weight: 600; }
+.side button.primary:hover { background: #02324a; }
+.side button:disabled { opacity: 0.55; cursor: progress; }
+
+/* Search */
+.search { position: relative; }
+.search-results { list-style: none; margin: 0.25rem 0 0; padding: 0; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
+.search-results li button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; padding: 0.4rem 0.6rem; background: transparent; }
+.search-results li + li button { border-top: 1px solid var(--line); }
+.search-results li.empty { padding: 0.4rem 0.6rem; color: var(--ink-muted); }
+
+/* Tabs */
+.tabs { display: flex; gap: 0.25rem; border-bottom: 2px solid var(--line); }
+.tabs [role="tab"] { flex: 1; border: 0; border-radius: 6px 6px 0 0; background: transparent; padding: 0.45rem 0.4rem;
+  font-weight: 600; color: var(--ink-muted); margin-bottom: -2px; border-bottom: 3px solid transparent; }
+.tabs [role="tab"][aria-selected="true"] { color: var(--strip-ink); border-bottom-color: #03425c; background: var(--hover); }
+.panel { display: flex; flex-direction: column; gap: 0.75rem; }
+.panel[hidden] { display: none; }
+
+/* Layer list */
+.layer-group h3 { margin: 0.25rem 0 0.35rem; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--strip-ink); }
+.layer-row { display: grid; grid-template-columns: auto 1.4rem 1fr; align-items: center; gap: 0.45rem; padding: 0.2rem 0.25rem; border-radius: 5px; }
+.layer-row:hover { background: var(--hover); }
+.layer-row label { font-weight: 500; cursor: pointer; }
+.layer-row .meta { grid-column: 3; font-size: 0.74rem; color: var(--ink-muted); margin-top: -0.15rem; }
+.layer-row .meta.warn { color: #8a2b0e; }
+.swatch { width: 1.2rem; height: 1rem; display: inline-block; border-radius: 3px; box-sizing: border-box; }
+.swatch svg { display: block; width: 100%; height: 100%; }
+.legend { grid-column: 3; margin: 0.15rem 0 0.25rem; padding: 0; list-style: none; font-size: 0.74rem; color: var(--ink-muted);
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0.1rem 0.5rem; }
+.legend li { display: flex; align-items: center; gap: 0.35rem; }
+.legend i { flex: none; width: 0.85rem; height: 0.7rem; border-radius: 2px; border: 1px solid rgba(0, 0, 0, 0.15); }
+.layer-row select { grid-column: 3; margin-top: 0.2rem; }
+
+/* Forms */
+.field { margin: 0; }
+fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 0.4rem 0.6rem 0.55rem; }
+.checks { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.2rem; }
+.checks label { font-weight: 400; display: flex; gap: 0.4rem; align-items: center; }
+#f-zoning { display: grid; grid-template-columns: 1fr 1fr; }
+.actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+#find-form { display: flex; flex-direction: column; gap: 0.6rem; }
+.status { font-size: 0.85rem; color: var(--ink-muted); }
+.status strong { color: var(--ink); }
+
+/* Results and profile */
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; margin: 0.25rem 0 0.5rem; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0.4rem 0.5rem; }
+.kpi b { display: block; font-size: 1.15rem; color: var(--strip-ink); line-height: 1.2; }
+.kpi span { font-size: 0.72rem; color: var(--ink-muted); }
+table.stats { width: 100%; border-collapse: collapse; font-size: 0.8rem; background: var(--panel); border-radius: 6px; overflow: hidden; }
+table.stats caption { text-align: left; font-weight: 700; font-size: 0.82rem; padding: 0.4rem 0 0.25rem; color: var(--strip-ink); }
+table.stats th, table.stats td { padding: 0.28rem 0.45rem; border-bottom: 1px solid var(--line); text-align: left; }
+table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.result-tools { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; }
+.site-list { list-style: none; margin: 0.25rem 0 0; padding: 0; max-height: 16rem; overflow-y: auto;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.site-list li button { width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; padding: 0.35rem 0.55rem; font-size: 0.8rem; }
+.site-list li + li button { border-top: 1px solid var(--line); }
+.site-list li button:hover { background: var(--hover); }
+h3.sub { margin: 0.6rem 0 0.2rem; font-size: 0.85rem; color: var(--strip-ink); }
+.note { font-size: 0.74rem; color: var(--ink-muted); margin: 0.35rem 0 0; }
+
+/* Map and the site-summary card */
+.map-wrap { flex: 1; position: relative; min-width: 0; }
+#map { position: absolute; inset: 0; background: #e8ecee; }
+.card { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 900; width: 22rem;
+  overflow-y: auto; padding: 0.8rem 0.95rem; box-sizing: border-box; border-radius: 8px; max-height: calc(100% - 6rem); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.card h2 { margin: 0; font-size: 1rem; color: var(--strip-ink); }
+.card-tools { display: flex; gap: 0.3rem; }
+.card-tools button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 5px; padding: 0.15rem 0.5rem; cursor: pointer; }
+.card-tools #summary-close { font-size: 1.1rem; line-height: 1; padding: 0.1rem 0.45rem; }
+.card h3 { margin: 0.7rem 0 0.25rem; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--strip-ink); }
+.card dl { display: grid; grid-template-columns: 8.5rem 1fr; gap: 0.15rem 0.6rem; margin: 0; font-size: 0.82rem; }
+.card dt { color: var(--ink-muted); }
+.card dd { margin: 0; }
+.flags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.45rem 0 0; padding: 0; list-style: none; }
+.flag { font-size: 0.74rem; font-weight: 600; padding: 0.12rem 0.5rem; border-radius: 999px; border: 1px solid; }
+.flag.yes { background: #03425c; border-color: #03425c; color: #fff; }
+.flag.no { background: transparent; border-color: rgba(3, 66, 92, 0.35); color: var(--ink-muted); font-weight: 500; }
+.flag.warn { background: #fde7d9; border-color: #8a2b0e; color: #8a2b0e; }
+.nearby { margin: 0; padding-left: 1.1rem; font-size: 0.8rem; }
+.loading { color: var(--ink-muted); font-style: italic; }
+
+/* Leaflet popups and point markers */
+.leaflet-container { font: 13px/1.4 var(--font-display); }
+.leaflet-popup-content h4 { margin: 0 0 0.2rem; font-size: 0.9rem; color: #03425c; }
+.leaflet-popup-content p { margin: 0.1rem 0; }
+.pt-icon svg { display: block; overflow: visible; }
+.zoom-note { background: rgba(255, 255, 255, 0.92); padding: 0.25rem 0.6rem; border-radius: 6px; box-shadow: var(--shadow);
+  font-size: 0.78rem; color: #0b1b24; }
+
+/* Phones: panel under the map */
+@media (max-width: 820px) {
+  .app { flex-direction: column; }
+  .side { width: 100%; border-right: 0; border-top: 1px solid var(--line); order: 2; }
+  .map-wrap { height: 70vh; flex: none; }
+  .card { width: auto; left: 0.75rem; }
+  .app-badge { display: none; }
+}
+
+/* Print: the banner, the map and whichever of the summary or results is in use */
+@media print {
+  @page { size: landscape; margin: 0.4in; }
+  .shell { height: auto; }
+  .app-header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .app { display: block; }
+  .map-wrap { height: auto; }
+  #map { position: relative; height: 5.2in; }
+  .leaflet-control-container .leaflet-control-zoom, .search, .tabs, #find-form, .result-tools, .card-tools,
+  #panel-layers, .credit { display: none !important; }
+  .side { width: 100%; overflow: visible; border: 0; background: none; padding: 0.5rem 0 0; }
+  .site-list { max-height: none; }
+  .card { position: static; width: auto; max-height: none; box-shadow: none; border: 1px solid #ccc; margin-top: 0.5rem; }
+  body.print-summary .side { display: none; }
+  body.print-summary #map { height: 4in; }
+}

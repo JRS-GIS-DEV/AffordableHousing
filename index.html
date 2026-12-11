@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Affordable Housing Site Explorer — Montgomery County, PA</title>
+<!-- Montserrat, the County typeface -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+  integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.min.css"
+  integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="shell">
+<header class="app-header">
+  <img class="app-logo" src="assets/montco-logo.svg" alt="Montgomery County, Pennsylvania">
+  <h1 class="app-title">Affordable Housing Site Explorer</h1>
+  <span class="app-badge">Mockup</span>
+</header>
+
+<main class="app">
+  <aside class="side brand-panel" aria-label="Map tools">
+    <div class="search">
+      <label for="search-input">Find an address or parcel</label>
+      <input id="search-input" type="search" autocomplete="off" spellcheck="false"
+        placeholder="e.g. 1 Montgomery Plaza or 12-digit parcel ID" aria-describedby="search-hint" aria-controls="search-results">
+      <p id="search-hint" class="hint">Pick a result to see its site summary.</p>
+      <ul id="search-results" class="search-results" hidden></ul>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Panels">
+      <button type="button" role="tab" id="tab-layers" aria-controls="panel-layers" aria-selected="true">Layers</button>
+      <button type="button" role="tab" id="tab-find" aria-controls="panel-find" aria-selected="false" tabindex="-1">Find sites</button>
+      <button type="button" role="tab" id="tab-muni" aria-controls="panel-muni" aria-selected="false" tabindex="-1">Municipality</button>
+    </div>
+
+    <section id="panel-layers" class="panel" role="tabpanel" aria-labelledby="tab-layers">
+      <div id="layer-list"></div>
+      <p class="hint">Click anywhere on the map for a site summary of that parcel.</p>
+    </section>
+
+    <section id="panel-find" class="panel" role="tabpanel" aria-labelledby="tab-find" hidden>
+      <form id="find-form" novalidate>
+        <p class="hint">Searches the county's 2025 land use map for <strong>vacant</strong> land, then narrows by the criteria below.</p>
+        <div class="field">
+          <label for="f-muni">Municipality</label>
+          <select id="f-muni"><option value="">All municipalities</option></select>
+        </div>
+        <div class="field">
+          <label for="f-acres">Minimum size (acres)</label>
+          <input id="f-acres" type="number" min="0" step="0.25" value="1" inputmode="decimal">
+        </div>
+        <fieldset class="field">
+          <legend>Zoning category <span class="hint-inline">(none checked = any)</span></legend>
+          <div id="f-zoning" class="checks"></div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Must be</legend>
+          <div class="checks">
+            <label><input type="checkbox" id="f-oz"> In an Opportunity Zone</label>
+            <label><input type="checkbox" id="f-qct"> In a Qualified Census Tract</label>
+            <label><input type="checkbox" id="f-dda"> In a Difficult Development Area</label>
+            <label><input type="checkbox" id="f-sewer" checked> In a public sewer service area</label>
+            <label><input type="checkbox" id="f-water"> In a public water service area</label>
+            <label><input type="checkbox" id="f-flood"> Outside the 100-year floodplain</label>
+          </div>
+        </fieldset>
+        <div class="field">
+          <label for="f-rail">Distance to a SEPTA rail station</label>
+          <select id="f-rail">
+            <option value="">Any distance</option>
+            <option value="0.5">Within ½ mile</option>
+            <option value="1">Within 1 mile</option>
+            <option value="2">Within 2 miles</option>
+          </select>
+        </div>
+        <div class="actions">
+          <button type="submit" class="primary" id="find-run">Find sites</button>
+          <button type="button" id="find-reset">Clear</button>
+        </div>
+      </form>
+      <div id="find-status" class="status" role="status" aria-live="polite"></div>
+      <div id="find-results"></div>
+    </section>
+
+    <section id="panel-muni" class="panel" role="tabpanel" aria-labelledby="tab-muni" hidden>
+      <div class="field">
+        <label for="m-muni">Municipality</label>
+        <select id="m-muni"><option value="">Choose a municipality…</option></select>
+      </div>
+      <div id="muni-profile" aria-live="polite"></div>
+    </section>
+
+    <p class="credit">Built by Montgomery County Information Technology Solutions. Mockup for HHS — data from HUD, EPA, FEMA,
+      the U.S. Census Bureau and Montgomery County GIS; not for official determinations.</p>
+  </aside>
+
+  <div class="map-wrap">
+    <div id="map" role="region" aria-label="Map"></div>
+    <section id="summary" class="card brand-panel" hidden aria-labelledby="summary-title">
+      <div class="card-head">
+        <h2 id="summary-title">Site summary</h2>
+        <div class="card-tools">
+          <button type="button" id="summary-print" title="Print this summary">Print</button>
+          <button type="button" id="summary-close" aria-label="Close site summary">×</button>
+        </div>
+      </div>
+      <div id="summary-body"></div>
+    </section>
+  </div>
+</main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
+  integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.min.js"
+  integrity="sha384-tb62kej+JbaEi04Zp6FLARO3THYdg3dKRaom1jIypOMWh4F/D5+XQgF7EDsMkzmL" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"
+  integrity="sha384-tXYNKOHx4T02jMP7YYCtBxPIv1B5gaA5mcVPBzqMp6d7VzWzxJgI2aWF/nJLrQdS" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@7.2.0/turf.min.js"
+  integrity="sha384-ll8qH0IE3im19Dtlr1jtv5fdy+gm+0bx8T4+OYxPeJpc6PO1XLNFnyvdzaKJ78bU" crossorigin="anonymous"></script>
+<script src="app.js"></script>
+</body>
+</html>
