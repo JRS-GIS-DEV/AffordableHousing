@@ -2,6 +2,23 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-14 — Within ½ Mile restyle and Data Sources window
+
+**Goal:** Restyle the summary's Within ½ Mile section after Jon's mockup, and add a Data Sources window with last-updated dates.
+
+**Changes:**
+- Within ½ Mile: pin tile and "by road" pill, shed toggle as a switch, name search with "n of N" counts, per-layer cards with tinted count pills and distance chips (all 12.6:1+), place cards/rows with a pin button that pans and opens the popup; groups open by default. Filter button skipped (Jon's call).
+- Header "Data Sources" button opens a dialog listing 29 sources by publisher, links from `SRC`, last updated read live via `asOfMs` (17 of 27 services report a date; ACS uses its build date).
+- Committed together with the earlier uncommitted road-distance shed and Access work in the same files.
+
+**Commits:**
+- see `git log` (feat + docs commits for this entry)
+
+**Usage & cost:** Estimated cost $2.01; Total duration (API) 5m 28s; Total duration (wall) 14m 19s; Total code changes 220 lines added, 41 lines removed; claude-haiku-5-5: 1.2k input, 13 output, 0 cache read, 0 cache write ($0.0001); claude-opus-5-5: 2.3k input, 30.9k output, 3.0m cache read, 98.8k cache write ($2.01); Prompt cache 29 requests, 96% of input tokens from cache, no misses. Session 8% used; week 26% used.
+
+**Follow-ups:**
+- Jon's visual check at http://localhost:5181/ (bullet alignment, card spacing, dialog width).
+
 ## 2026-12-14 — Navy & Gold restyle: potrace icons, four-column layout
 
 **Goal:** Restyle the app after Jon's Navy & Gold mockup, with the sheet's icons and landscape traced as vectors.

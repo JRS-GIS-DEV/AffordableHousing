@@ -2,6 +2,20 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-14 (later)
+
+- **Within ½ Mile, by road:** the site summary lists LIHTC, HOME,
+  County-invested and brownfield sites within half a mile along the street
+  network, draws that half-mile road shed on the map, and counts transit,
+  schools, food stores, child care and medical care under **Access**.
+- **A cleaner Within ½ Mile panel:** each group is a card with a coloured
+  count, places show their distance in a chip, a search box narrows the
+  list by name, and a pin button beside each place shows it on the map.
+  The shed toggle is now a switch.
+- **Data Sources window:** a new header button lists every dataset the app
+  uses, who publishes it, what it's used for, a link to it, and when it was
+  last updated.
+
 ## 2026-12-14
 
 - **A new look after the Navy & Gold mockup:** four cards side by side
