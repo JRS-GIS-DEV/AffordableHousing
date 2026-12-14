@@ -2,6 +2,32 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-14 — Live amenity layers, SNAP/WIC stores, child care
+
+**Goal:** Add current amenity layers (transit, food, child care, medical), with SNAP/WIC stores and no employers.
+
+**Changes:**
+- New Amenities group read live from DVRPC, USDA FNS, data.pa.gov (PA DHS) and county services, with "data as of" dates and collapsible groups.
+- Site summary, municipality profile, fit score and CSV now use the amenities; plan in `AMENITIES_PLAN.md`.
+
+**Commits:**
+- `71a57f4` feat(app): live amenity layers, SNAP/WIC stores and child care
+
+**Usage & cost:** Cumulative for the whole conversation, including the earlier entry's $3.06: Estimated cost $7.90; Total duration (API) 54m 45s; Total duration (wall) 3h 47m 27s; Total code changes 410 lines added, 55 lines removed; claude-haiku-5-5: 83.7k input, 5.9k output, 0 cache read, 0 cache write, 6 web search ($0.0713); claude-opus-5-5: 6.0k input, 126.8k output, 13.5m cache read, 320.8k cache write ($7.83); Prompt cache (main): 97 requests, 97% of input tokens from cache, no misses, 1 expected rebuild
+
+**Follow-ups:**
+- Jon's visual check of layers window, shapes, summary and profile.
+- Confirm the Doctors_Clinics licence allows public display; HHS to set score weights.
+
+**Derivation:**
+- Currency bar ("current data only", Jon): checked each source's last edit on 2026-12-14. Dropped: county Pharmacies (2022-10-28, no current source found), county GroceryStores (2022-10-28), county SEPTA rail (2023-07-13) and bus routes (2023-10-09), Employers 50+ (2019, Jon rejected outright). County SNAP_or_WIC (2025-02-26) superseded by USDA FNS `snap_retailer_location_data` (2026-12-02, owner FNS_SNAP_RPMD).
+- WIC: no live source exists. PA's WIC store finder is a search page with no API or download; ArcGIS search found only Allegheny County. Jon chose the county's 62 WIC points (Feb 2025) over a link to the state finder.
+- Child care: data.pa.gov `ajn5-kaxt` is monthly (dataUpdatedAt 2026-11-19) and has `geocoded_column` facility points; the county copy is bi-annual (2026-06-08). Jon chose to include family/group homes; their popups omit the address. Email and phone are never selected.
+- Grocery = USDA Store_Type Supermarket, Super Store or Grocery Store (158 in county, 644 in the load box).
+- Score weights (Jon accepted as placeholders): rail 15, bus stop 10 (full ¼ mi, none 1 mi), grocery 15, school 10, child care 10, medical 5 (others full ½ mi, none 2 mi), QCT/DDA 15, sewer 10, water 10. SNAP not scored: grocery covers food access.
+- DVRPC stops: 12,314 rows (one per stop/route/direction), 6,533 distinct stops, about 333 KB per 2,000-row page. Drawn on canvas from zoom 14. DVRPC services carry no edit date, so no "as of" date is shown.
+- `nearest()` ranks with a flat-earth distance (cos 40.2°) because roughly 1,000 sites × 6,500 stops was too many turf.distance calls. Bus routes are clipped for drawing by testing every 4th vertex, chosen over `clipPolys`'s full intersect for speed; this was never measured.
+
 ## 2026-12-14 — Results panel, layers window, fit score, homes estimate, public land
 
 **Goal:** Stop the left panel scrolling, then add three site-finding features from a recommendations list.

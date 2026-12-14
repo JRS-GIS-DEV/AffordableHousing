@@ -4,6 +4,14 @@ All notable changes to the Affordable Housing Site Explorer, most recent first.
 
 ## 2026-12-14
 
+- **New Amenities layers**, all read live: SEPTA rail and Metro stations,
+  routes and bus stops (DVRPC); supermarkets and stores accepting SNAP
+  (USDA); stores accepting WIC; child care and early learning providers
+  (PA DHS); hospitals; doctors' offices and clinics. Each shows the date
+  its data was last updated. Layer groups now fold up.
+- **Site summaries and municipality profiles cover the new amenities**,
+  and the fit score now also counts bus stops, child care and medical
+  care. The CSV export adds their distances.
 - **Results open in a panel on the right** of the map instead of below
   the filters, so the left panel no longer scrolls. It follows the Find
   sites and Municipality tabs and closes with ×.
