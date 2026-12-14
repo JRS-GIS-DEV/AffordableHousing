@@ -16,6 +16,7 @@
   const SRC = {
     munis: COUNTY + '/Montgomery_County_Municipal_Boundaries/FeatureServer/0',
     parcels: MCGIS + '/Parcels/Montgomery_County_Parcels/FeatureServer/10',
+    assess: COUNTY + '/Montgomery_County_Assessment_Data/FeatureServer/0',   // a table: PARCEL = parcels' TAXPIN
     address: COUNTY + '/Montgomery_County_Address_Points/FeatureServer/2',
     landuse: COUNTY + '/Montgomery_County_Land_Use_2025/FeatureServer/0',
     zoning: MCGIS + '/Zoning/Montgomery_County_Municipal_Zoning/FeatureServer/11',
@@ -38,7 +39,20 @@
   };
   const VACANT_CODE = 19;               // Land Use 2025 class "Vacant"
   const NEARBY_MI = 0.5;
-  const COUNTY_BOUNDS = [[39.98, -75.72], [40.48, -75.0]];
+  const COUNTY_BOUNDS = [[39.977, -75.6966], [40.4471, -75.015]];   // the municipal boundaries' own extent
+
+  /* Fit score for Find sites: points per factor, summing to 100. Distance factors get full points within
+     SCORE_NEAR_MI, none beyond SCORE_FAR_MI, and a straight line between. Placeholder weights for HHS to set. */
+  const SCORE = { rail: 30, grocery: 20, schools: 15, qctDda: 15, sewer: 10, water: 10 };
+  const SCORE_NEAR_MI = 0.5, SCORE_FAR_MI = 2;
+  /* Estimated homes = acres x BUILDABLE x homes per acre for the zoning category. Placeholder densities, not read
+     from any ordinance; a category not listed is assumed to allow no housing. */
+  const DENSITY = { 'Residential': 6, 'Mixed Use': 15 };
+  const BUILDABLE = 0.75;
+  /* Assessment land-use codes for government and school property, and the owner type each mostly holds. */
+  const OWNER_TYPES = { 9910: 'Federal', 9920: 'State', 9930: 'County', 9940: 'Municipal', 9950: 'School district',
+    9960: 'School district', 9970: 'School district', 9980: 'College', 9990: 'School district' };
+  const ownerType = (code) => (/^99\d\d$/.test(code) ? OWNER_TYPES[code] || 'Public' : null);
   /* Services that don't filter by county get this box, then are clipped to the municipal boundaries. */
   const ENV = { geometry: '-75.72,39.98,-75.0,40.48', geometryType: 'esriGeometryEnvelope', inSR: '4326', spatialRel: 'esriSpatialRelIntersects' };
 
@@ -176,8 +190,9 @@
   }
 
   /* ---------- Map ---------- */
-  const map = L.map('map', { zoomControl: false, minZoom: 9, maxZoom: 20, preferCanvas: false });
-  map.fitBounds(COUNTY_BOUNDS);
+  /* zoomSnap 0.25 lets the opening view fill the map instead of falling back a whole zoom step. */
+  const map = L.map('map', { zoomControl: false, minZoom: 9, maxZoom: 20, zoomSnap: 0.25, preferCanvas: false });
+  map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   L.control.scale({ position: 'bottomleft', metric: false }).addTo(map);
   [['context', 405], ['zones', 410], ['flood', 415], ['elig', 420], ['sites', 430], ['matches', 435], ['parcels', 440], ['bounds', 445], ['highlight', 450]]
@@ -472,6 +487,18 @@
     }
   }
 
+  /* The layer list lives in a floating window opened from the map's layers button. */
+  const layersBtn = $('#layers-btn'), layersWin = $('#layers-win');
+  function setLayersOpen(open, focusBack) {
+    layersWin.hidden = !open;
+    layersBtn.setAttribute('aria-expanded', String(open));
+    if (open) layersWin.querySelector('input, select, button').focus();
+    else if (focusBack) layersBtn.focus();
+  }
+  layersBtn.addEventListener('click', () => setLayersOpen(layersWin.hidden));
+  $('#layers-close').addEventListener('click', () => setLayersOpen(false, true));
+  layersWin.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setLayersOpen(false, true); } });
+
   /* ---------- Site summary ---------- */
   const highlight = L.layerGroup().addTo(map);
   let summarySeq = 0;
@@ -504,13 +531,16 @@
       query(SRC.flood, { ...noGeom, outFields: 'FLD_ZONE,ZONE_SUBTY,SFHA_TF' }),
     ]);
     const parcel = settled(parcelR) && settled(parcelR).features[0];
-    let address = null;
+    let address = null, owner;   // owner: undefined = unknown, null = not public, else the owner type
     const pin = parcel && String(parcel.properties.TAXPIN || '').trim();
     if (pin && /^\d{12}$/.test(pin)) {
-      try {
-        const a = await query(SRC.address, { where: `UPI='${pin}'`, outFields: 'Full_Address', returnGeometry: 'false', resultRecordCount: '3' });
-        address = a.features.map((f) => f.properties.Full_Address).filter(Boolean)[0] || null;
-      } catch { /* the address is a nicety */ }
+      const [addrR, asmtR] = await Promise.allSettled([
+        query(SRC.address, { where: `UPI='${pin}'`, outFields: 'Full_Address', returnGeometry: 'false', resultRecordCount: '3' }),
+        query(SRC.assess, { where: `PARCEL='${pin}'`, outFields: 'LAND_USE', returnGeometry: 'false', f: 'json' }),   // code only, no owner names
+      ]);
+      const a = settled(addrR), asmt = settled(asmtR);
+      if (a) address = a.features.map((f) => f.properties.Full_Address).filter(Boolean)[0] || null;
+      if (asmt && asmt.features && asmt.features.length) owner = ownerType(String(asmt.features[0].attributes.LAND_USE || '').trim());
     }
     const names = ['munis', 'oz', 'qct', 'dda', 'lihtc', 'home', 'invested', 'brownfields', 'rail', 'schools', 'grocery', 'acs', 'luInfo'];
     const got = await Promise.allSettled(names.map(getData));
@@ -537,6 +567,7 @@
       ['Parcel ID', parcel ? `${esc(pin || '—')}${parcel.properties.ALTERNATEID ? ' · map ' + esc(parcel.properties.ALTERNATEID) : ''}` : 'No parcel here (street, rail or water)'],
       ['Municipality', esc(muni ? muni.properties.Name : '—')],
       ['Parcel size', acres != null ? num(acres, 2) + ' acres' : '—'],
+      ['Owner type', owner === undefined ? '—' : owner ? `Public: ${esc(owner)}` : 'Not government-owned'],
       ['Land use (2025)', luR.status === 'fulfilled' ? esc(luLabel || '—') : 'Unavailable'],
       ['Zoning', zonR.status === 'fulfilled' ? (zon ? `${esc(zon.properties.Code)} — ${esc(zon.properties.Name)} <span class="hint-inline">(${esc(zon.properties.Category)})</span>` : 'No zoning mapped') : 'Unavailable'],
       ['Flood zone', floodR.status === 'fulfilled' ? (fz ? `Zone ${esc(fz.properties.FLD_ZONE)}${inSfha ? ' — in the 100-year floodplain' : ''}` : 'No mapped flood hazard') : 'FEMA did not respond'],
@@ -623,37 +654,116 @@
     }
   }
 
+  /* ---------- Results panel ----------
+     The right-hand column holds the Find-sites results and the municipality profile, one at a time, following the
+     tabs. Opening or closing it changes the map's width, so Leaflet is told to re-measure. */
+  const RESULT_VIEWS = { find: 'Sites found', muni: 'Municipality profile' };
+  const hasResults = (view) => (view === 'find'
+    ? $('#find-status').innerHTML.trim() !== '' || $('#find-results').innerHTML.trim() !== ''
+    : $('#muni-profile').innerHTML.trim() !== '');
+  function showResults(view) {
+    const panel = $('#results'), wasHidden = panel.hidden;
+    for (const v of Object.keys(RESULT_VIEWS)) $('#results-' + v).hidden = v !== view;
+    $('#results-title').textContent = RESULT_VIEWS[view];
+    panel.hidden = false;
+    if (wasHidden) map.invalidateSize();
+  }
+  function hideResults() {
+    if ($('#results').hidden) return;
+    $('#results').hidden = true;
+    map.invalidateSize();
+  }
+  $('#results-close').addEventListener('click', hideResults);
+
   /* ---------- Find sites ---------- */
   const matchLayer = L.geoJSON(null, { pane: 'matches', interactive: false,
     style: { color: C.cobalt, weight: 2.5, fillColor: C.marigold, fillOpacity: 0.6 } }).addTo(map);
-  let SITES = null, lastMatches = [], floodFc = null;
-  const status = (html) => { $('#find-status').innerHTML = html; };
+  let SITES = null, lastMatches = [], floodFc = null, publicFc = null, resultSort = 'score';
+  const status = (html) => { $('#find-status').innerHTML = html; if (html) showResults('find'); };
 
   async function prepareSites() {
     if (SITES) return SITES;
     status('Loading vacant land, zoning, sewer and water areas (about 4 MB, first search only)…');
-    const names = ['vacant', 'munis', 'oz', 'qct', 'dda', 'rail', 'sewer', 'water', 'zoning'];
+    const names = ['vacant', 'munis', 'oz', 'qct', 'dda', 'rail', 'grocery', 'schools', 'sewer', 'water', 'zoning'];
     const got = await Promise.allSettled(names.map(getData));
     const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
     if (!D.vacant || !D.munis) throw new Error('vacant land or municipal boundaries did not load');
     SITES = D.vacant.features.map((f) => {
       const xy = turf.pointOnFeature(f).geometry.coordinates;
       const z = polysAt(D.zoning, xy)[0];
-      const r = nearest(D.rail, xy);
+      const r = nearest(D.rail, xy), g = nearest(D.grocery, xy), sc = nearest(D.schools, xy);
       const m = polysAt(D.munis, xy)[0];
-      return {
+      const s = {
         f, xy, id: f.properties.OBJECTID,
         acres: f.properties.Acres != null ? +f.properties.Acres : acresOf(f),
         muni: m ? m.properties.Name : 'Outside county boundary',
         oz: polysAt(D.oz, xy).length > 0, qct: polysAt(D.qct, xy).length > 0, dda: polysAt(D.dda, xy).length > 0,
         sewer: D.sewer ? polysAt(D.sewer, xy).length > 0 : null, water: D.water ? polysAt(D.water, xy).length > 0 : null,
         zCat: z ? z.properties.Category : null, zCode: z ? z.properties.Code : null,
-        railMi: r ? r.d : null, railName: r ? r.f.properties.STATION : null, flood: undefined,
+        railMi: r ? r.d : null, railName: r ? r.f.properties.STATION : null,
+        groceryMi: g ? g.d : null, schoolMi: sc ? sc.d : null, flood: undefined, owner: undefined,
       };
+      s.score = fitScore(s);
+      s.homes = s.zCat ? Math.floor(s.acres * BUILDABLE * (DENSITY[s.zCat] || 0)) : null;
+      return s;
     });
     const missing = names.filter((n) => !D[n]);
     status(missing.length ? `Ready, but these did not load and their filters are skipped: ${esc(missing.join(', '))}.` : '');
     return SITES;
+  }
+
+  /* Fit score, 0-100: see SCORE. A factor whose data did not load scores nothing. */
+  function fitScore(s) {
+    const near = (d) => (d == null ? 0 : Math.max(0, Math.min(1, (SCORE_FAR_MI - d) / (SCORE_FAR_MI - SCORE_NEAR_MI))));
+    return Math.round(SCORE.rail * near(s.railMi) + SCORE.grocery * near(s.groceryMi) + SCORE.schools * near(s.schoolMi)
+      + (s.qct || s.dda ? SCORE.qctDda : 0) + (s.sewer ? SCORE.sewer : 0) + (s.water ? SCORE.water : 0));
+  }
+  const scoreNote = () => `Fit score (0–100): rail station ${SCORE.rail}, grocery ${SCORE.grocery}, school ${SCORE.schools} `
+    + `(full points within ${SCORE_NEAR_MI} mi, none beyond ${SCORE_FAR_MI} mi), QCT or DDA ${SCORE.qctDda}, public sewer ${SCORE.sewer}, `
+    + `public water ${SCORE.water}. Estimated homes: acres × ${BUILDABLE * 100}% buildable × `
+    + Object.entries(DENSITY).map(([k, v]) => `${v}/acre ${k}`).join(', ')
+    + ', none for other zoning. Weights and densities are placeholder assumptions, not zoning determinations.';
+
+  /* Publicly owned land: the assessment table's government and school land-use codes (99xx, about 5,250
+     parcels), joined to parcel shapes by TAXPIN. Only the parcel number and code are read, never owner names.
+     Loaded on first use of the filter. */
+  async function loadPublic() {
+    if (publicFc) return publicFc;
+    status('Loading publicly owned parcels from the county assessment roll (first time only)…');
+    const codes = new Map();
+    let offset = 0;
+    for (let i = 0; i < 10; i++) {
+      const p = { where: "LAND_USE LIKE '99%'", outFields: 'PARCEL,LAND_USE', returnGeometry: 'false', orderByFields: 'OBJECTID', f: 'json' };
+      if (offset) p.resultOffset = String(offset);
+      const j = await query(SRC.assess, p);
+      const got = j.features || [];
+      for (const { attributes: a } of got) {
+        const pin = String(a.PARCEL || '').trim();
+        if (/^\d{12}$/.test(pin)) codes.set(pin, String(a.LAND_USE || '').trim());
+      }
+      if (!j.exceededTransferLimit || !got.length) break;
+      offset += got.length;
+    }
+    const pins = [...codes.keys()], size = 250, batches = [];
+    for (let i = 0; i < pins.length; i += size) batches.push(pins.slice(i, i + size));
+    const feats = [];
+    let done = 0, next = 0;
+    async function worker() {   // four at a time, so the county server isn't hit with 20+ at once
+      while (next < batches.length) {
+        const b = batches[next++];
+        const fc = await query(SRC.parcels, { where: `TAXPIN IN (${b.map((p) => "'" + p + "'").join(',')})`,
+          outFields: 'TAXPIN', maxAllowableOffset: '0.00002', geometryPrecision: '6' });
+        for (const f of fc.features || []) {
+          if (!f.geometry) continue;
+          f.properties.owner = ownerType(codes.get(String(f.properties.TAXPIN).trim()));
+          feats.push(f);
+        }
+        status(`Loading publicly owned parcel shapes, ${++done} of ${batches.length} (first time only)…`);
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    publicFc = { type: 'FeatureCollection', features: feats };
+    return publicFc;
   }
 
   /* The floodplain test uses each site's whole shape against FEMA's 100-year zones (about 2.5 MB), fetched in
@@ -693,7 +803,7 @@
       muni: $('#f-muni').value, minAcres: Math.max(0, +$('#f-acres').value || 0), zoning: zc,
       oz: $('#f-oz').checked, qct: $('#f-qct').checked, dda: $('#f-dda').checked,
       sewer: $('#f-sewer').checked, water: $('#f-water').checked, flood: $('#f-flood').checked,
-      railMi: $('#f-rail').value ? +$('#f-rail').value : null,
+      railMi: $('#f-rail').value ? +$('#f-rail').value : null, pub: $('#f-public').checked,
     };
   }
   function describeFilter(q) {
@@ -702,6 +812,7 @@
     if (q.oz) parts.push('in an OZ'); if (q.qct) parts.push('in a QCT'); if (q.dda) parts.push('in a DDA');
     if (q.sewer) parts.push('public sewer'); if (q.water) parts.push('public water'); if (q.flood) parts.push('outside floodplain');
     if (q.railMi) parts.push(`within ${q.railMi} mi of rail`);
+    if (q.pub) parts.push('publicly owned');
     return parts.join(' · ');
   }
 
@@ -709,12 +820,20 @@
     e.preventDefault();
     const btn = $('#find-run');
     btn.disabled = true;
+    showResults('find');   // before any fitBounds, so the map is already at its narrower width
     try {
       const sites = await prepareSites();
       const q = readFilter();
       let floodOk = true;
       if (q.flood) {
         try { await loadFlood(); } catch { floodOk = false; }
+      }
+      let pubOk = true;
+      if (q.pub) {
+        try {
+          await loadPublic();
+          for (const s of sites) if (s.owner === undefined) { const p = polysAt(publicFc, s.xy)[0]; s.owner = p ? p.properties.owner : null; }
+        } catch (err) { console.warn(err); pubOk = false; }
       }
       const out = sites.filter((s) => {
         if (s.acres < q.minAcres) return false;
@@ -727,14 +846,16 @@
         if (q.water && s.water === false) return false;
         if (q.railMi != null && !(s.railMi != null && s.railMi <= q.railMi)) return false;
         if (q.flood && floodOk) { if (s.flood === undefined) s.flood = siteInFlood(s); if (s.flood) return false; }
+        if (q.pub && pubOk && !s.owner) return false;
         return true;
-      }).sort((a, b) => b.acres - a.acres);
+      });
       lastMatches = out;
       lastMatches.query = q;
       matchLayer.clearLayers();
       matchLayer.addData({ type: 'FeatureCollection', features: out.map((s) => s.f) });
       if (out.length) map.fitBounds(matchLayer.getBounds().pad(0.1), { maxZoom: 16 });
-      status(floodOk ? '' : 'FEMA did not respond, so the floodplain filter was skipped this time.');
+      status([floodOk ? '' : 'FEMA did not respond, so the floodplain filter was skipped this time.',
+        pubOk ? '' : 'The assessment roll did not load, so the publicly owned filter was skipped this time.'].filter(Boolean).join(' '));
       renderResults(out, q);
     } catch (err) {
       console.warn(err);
@@ -744,45 +865,79 @@
   $('#find-reset').addEventListener('click', () => {
     $('#find-form').reset();
     matchLayer.clearLayers(); lastMatches = []; $('#find-results').innerHTML = ''; status('');
+    hideResults();
   });
 
   function renderResults(out, q) {
     const host = $('#find-results');
     const total = out.reduce((a, s) => a + s.acres, 0);
+    const homes = out.reduce((a, s) => a + (s.homes || 0), 0);
     const byMuni = new Map();
-    for (const s of out) { const m = byMuni.get(s.muni) || { n: 0, ac: 0 }; m.n++; m.ac += s.acres; byMuni.set(s.muni, m); }
+    for (const s of out) {
+      const m = byMuni.get(s.muni) || { n: 0, ac: 0, homes: 0 };
+      m.n++; m.ac += s.acres; m.homes += s.homes || 0; byMuni.set(s.muni, m);
+    }
     const muniRows = [...byMuni.entries()].sort((a, b) => b[1].ac - a[1].ac);
+    const sortBtn = (k, label) => `<button type="button" data-sort="${k}" aria-pressed="${resultSort === k}">${label}</button>`;
     host.innerHTML = `<p class="status"><strong>${num(out.length)} sites</strong> match: ${esc(describeFilter(q))}</p>`
       + `<div class="kpis"><div class="kpi"><b>${num(out.length)}</b><span>vacant sites</span></div>`
       + `<div class="kpi"><b>${num(total, 1)}</b><span>total acres</span></div>`
+      + `<div class="kpi"><b>${num(homes)}</b><span>estimated homes</span></div>`
       + `<div class="kpi"><b>${num(byMuni.size)}</b><span>municipalities</span></div></div>`
       + '<div class="result-tools"><button type="button" id="r-csv">Export CSV</button><button type="button" id="r-print">Print results</button></div>'
-      + (out.length ? `<table class="stats"><caption>By municipality</caption><thead><tr><th scope="col">Municipality</th><th scope="col" class="n">Sites</th><th scope="col" class="n">Acres</th></tr></thead><tbody>`
-        + muniRows.map(([m, v]) => `<tr><td>${esc(m)}</td><td class="n">${num(v.n)}</td><td class="n">${num(v.ac, 1)}</td></tr>`).join('')
+      + (out.length ? `<table class="stats"><caption>By municipality</caption><thead><tr><th scope="col">Municipality</th><th scope="col" class="n">Sites</th><th scope="col" class="n">Acres</th><th scope="col" class="n">Est. homes</th></tr></thead><tbody>`
+        + muniRows.map(([m, v]) => `<tr><td>${esc(m)}</td><td class="n">${num(v.n)}</td><td class="n">${num(v.ac, 1)}</td><td class="n">${num(v.homes)}</td></tr>`).join('')
         + '</tbody></table>'
-        + `<h3 class="sub">Largest sites${out.length > 100 ? ' (top 100)' : ''}</h3><ul class="site-list" id="r-list"></ul>` : '<p class="note">Try fewer criteria or a smaller minimum size.</p>');
+        + `<div class="list-head"><h3 class="sub" id="r-list-title"></h3><div class="sort" role="group" aria-label="Sort sites">${sortBtn('score', 'Best fit')}${sortBtn('acres', 'Largest')}</div></div>`
+        + '<ul class="site-list" id="r-list" aria-labelledby="r-list-title"></ul>'
+        + `<p class="note">${esc(scoreNote())}${out.some((s) => s.owner) ? ' Owner type is from the county assessment land-use code; a site counts as public when its interior point is on a public parcel.' : ''}</p>`
+        : '<p class="note">Try fewer criteria or a smaller minimum size.</p>');
     const list = $('#r-list');
-    if (list) {
-      for (const s of out.slice(0, 100)) {
+    const drawList = () => {
+      const sorted = [...out].sort(resultSort === 'score' ? (a, b) => b.score - a.score || b.acres - a.acres : (a, b) => b.acres - a.acres);
+      $('#r-list-title').textContent = `${resultSort === 'score' ? 'Best-fit sites' : 'Largest sites'}${out.length > 100 ? ' (top 100)' : ''}`;
+      list.replaceChildren();
+      for (const s of sorted.slice(0, 100)) {
         const li = document.createElement('li');
         const b = document.createElement('button');
         b.type = 'button';
-        b.textContent = `${num(s.acres, 2)} ac · ${s.muni}${s.zCat ? ' · ' + s.zCat + (s.zCode ? ' (' + s.zCode + ')' : '') : ''}`;
+        const score = document.createElement('span');
+        score.className = 'score';
+        score.textContent = s.score;
+        score.title = 'Fit score out of 100';
+        const zone = s.zCat ? ' · ' + s.zCat + (s.zCode ? ' (' + s.zCode + ')' : '') : '';
+        const extra = [s.homes ? '≈' + num(s.homes) + ' homes' : '', s.owner ? 'Public: ' + s.owner : ''].filter(Boolean).join(' · ');
+        b.append(score, `${num(s.acres, 2)} ac · ${s.muni}${zone}${extra ? ' · ' + extra : ''}`);
+        b.setAttribute('aria-label', `Fit score ${s.score}. ${b.textContent.slice(String(s.score).length)}`);
         b.addEventListener('click', () => {
           map.fitBounds(L.geoJSON(s.f).getBounds().pad(0.4), { maxZoom: 18 });
           siteSummary(L.latLng(s.xy[1], s.xy[0]));
         });
         li.append(b); list.append(li);
       }
+    };
+    if (list) {
+      drawList();
+      for (const btn of host.querySelectorAll('[data-sort]')) {
+        btn.addEventListener('click', () => {
+          resultSort = btn.dataset.sort;
+          for (const o of host.querySelectorAll('[data-sort]')) o.setAttribute('aria-pressed', String(o === btn));
+          drawList();
+        });
+      }
     }
     $('#r-csv').addEventListener('click', () => {
       const yn = (v) => (v == null ? '' : v ? 'Y' : 'N');
+      const d2 = (v) => (v == null ? null : +v.toFixed(2));
       downloadCsv('vacant-sites.csv', [
-        ['land_use_id', 'municipality', 'acres', 'zoning_category', 'zoning_code', 'opportunity_zone', 'qct', 'dda',
-          'public_sewer', 'public_water', 'in_100yr_floodplain', 'nearest_rail_station', 'rail_miles', 'lat', 'lon'],
-        ...out.map((s) => [s.id, s.muni, +s.acres.toFixed(2), s.zCat, s.zCode, yn(s.oz), yn(s.qct), yn(s.dda), yn(s.sewer), yn(s.water),
-          s.flood === undefined ? '' : yn(s.flood), s.railName, s.railMi == null ? null : +s.railMi.toFixed(2), +s.xy[1].toFixed(6), +s.xy[0].toFixed(6)]),
-        [], ['Filter: ' + describeFilter(q)], ['Sources: Montgomery County Land Use 2025, Municipal Zoning, Sewer/Water Service Areas; HUD; FEMA NFHL; SEPTA. Exported ' + new Date().toLocaleDateString('en-US')],
+        ['land_use_id', 'municipality', 'acres', 'fit_score', 'est_homes', 'zoning_category', 'zoning_code', 'owner_type',
+          'opportunity_zone', 'qct', 'dda', 'public_sewer', 'public_water', 'in_100yr_floodplain', 'nearest_rail_station', 'rail_miles',
+          'grocery_miles', 'school_miles', 'lat', 'lon'],
+        ...[...out].sort((a, b) => b.score - a.score).map((s) => [s.id, s.muni, +s.acres.toFixed(2), s.score, s.homes, s.zCat, s.zCode,
+          s.owner === undefined ? '' : s.owner || 'Not public', yn(s.oz), yn(s.qct), yn(s.dda), yn(s.sewer), yn(s.water),
+          s.flood === undefined ? '' : yn(s.flood), s.railName, d2(s.railMi), d2(s.groceryMi), d2(s.schoolMi), +s.xy[1].toFixed(6), +s.xy[0].toFixed(6)]),
+        [], ['Filter: ' + describeFilter(q)], [scoreNote()],
+        ['Sources: Montgomery County Land Use 2025, Municipal Zoning, Sewer/Water Service Areas, Assessment Data; HUD; FEMA NFHL; SEPTA. Exported ' + new Date().toLocaleDateString('en-US')],
       ]);
     });
     $('#r-print').addEventListener('click', () => printPage(false));
@@ -791,8 +946,9 @@
   /* ---------- Municipality profile ---------- */
   async function renderProfile(name) {
     const host = $('#muni-profile');
-    if (!name) { host.innerHTML = ''; return; }
+    if (!name) { host.innerHTML = ''; hideResults(); return; }
     host.innerHTML = '<p class="loading">Building the profile…</p>';
+    showResults('muni');   // before the fitBounds below
     const names = ['munis', 'vacant', 'lihtc', 'home', 'invested', 'brownfields', 'rail', 'schools', 'grocery', 'oz', 'qct', 'dda', 'acs', 'sewer'];
     const got = await Promise.allSettled(names.map(getData));
     const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
@@ -860,6 +1016,9 @@
       t.tabIndex = on ? 0 : -1;
       document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
     }
+    /* The results panel follows the tab: that tab's results if it has any, else closed. */
+    const view = { 'tab-find': 'find', 'tab-muni': 'muni' }[tab.id];
+    if (view) { if (hasResults(view)) showResults(view); else hideResults(); }
   }
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => selectTab(t));

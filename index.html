@@ -29,22 +29,16 @@
       <label for="search-input">Find an address or parcel</label>
       <input id="search-input" type="search" autocomplete="off" spellcheck="false"
         placeholder="e.g. 1 Montgomery Plaza or 12-digit parcel ID" aria-describedby="search-hint" aria-controls="search-results">
-      <p id="search-hint" class="hint">Pick a result to see its site summary.</p>
+      <p id="search-hint" class="hint">Pick a result, or click anywhere on the map, for a site summary.</p>
       <ul id="search-results" class="search-results" hidden></ul>
     </div>
 
     <div class="tabs" role="tablist" aria-label="Panels">
-      <button type="button" role="tab" id="tab-layers" aria-controls="panel-layers" aria-selected="true">Layers</button>
-      <button type="button" role="tab" id="tab-find" aria-controls="panel-find" aria-selected="false" tabindex="-1">Find sites</button>
+      <button type="button" role="tab" id="tab-find" aria-controls="panel-find" aria-selected="true">Find sites</button>
       <button type="button" role="tab" id="tab-muni" aria-controls="panel-muni" aria-selected="false" tabindex="-1">Municipality</button>
     </div>
 
-    <section id="panel-layers" class="panel" role="tabpanel" aria-labelledby="tab-layers">
-      <div id="layer-list"></div>
-      <p class="hint">Click anywhere on the map for a site summary of that parcel.</p>
-    </section>
-
-    <section id="panel-find" class="panel" role="tabpanel" aria-labelledby="tab-find" hidden>
+    <section id="panel-find" class="panel" role="tabpanel" aria-labelledby="tab-find">
       <form id="find-form" novalidate>
         <p class="hint">Searches the county's 2025 land use map for <strong>vacant</strong> land, then narrows by the criteria below.</p>
         <div class="field">
@@ -68,6 +62,7 @@
             <label><input type="checkbox" id="f-sewer" checked> In a public sewer service area</label>
             <label><input type="checkbox" id="f-water"> In a public water service area</label>
             <label><input type="checkbox" id="f-flood"> Outside the 100-year floodplain</label>
+            <label><input type="checkbox" id="f-public"> Publicly owned (government or school)</label>
           </div>
         </fieldset>
         <div class="field">
@@ -84,8 +79,6 @@
           <button type="button" id="find-reset">Clear</button>
         </div>
       </form>
-      <div id="find-status" class="status" role="status" aria-live="polite"></div>
-      <div id="find-results"></div>
     </section>
 
     <section id="panel-muni" class="panel" role="tabpanel" aria-labelledby="tab-muni" hidden>
@@ -93,7 +86,6 @@
         <label for="m-muni">Municipality</label>
         <select id="m-muni"><option value="">Choose a municipality…</option></select>
       </div>
-      <div id="muni-profile" aria-live="polite"></div>
     </section>
 
     <p class="credit">Built by Montgomery County Information Technology Solutions. Mockup for HHS — data from HUD, EPA, FEMA,
@@ -102,6 +94,17 @@
 
   <div class="map-wrap">
     <div id="map" role="region" aria-label="Map"></div>
+    <button type="button" id="layers-btn" class="map-btn" aria-expanded="false" aria-controls="layers-win" aria-label="Map layers" title="Map layers">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+        <path d="M12 3 2 8.5 12 14l10-5.5Z"/><path d="m2 12.5 10 5.5 10-5.5"/><path d="m2 16.5 10 5.5 10-5.5"/></g></svg>
+    </button>
+    <section id="layers-win" class="layers-win brand-panel" hidden aria-labelledby="layers-title">
+      <div class="card-head">
+        <h2 id="layers-title">Map layers</h2>
+        <button type="button" id="layers-close" aria-label="Close map layers">×</button>
+      </div>
+      <div id="layer-list"></div>
+    </section>
     <section id="summary" class="card brand-panel" hidden aria-labelledby="summary-title">
       <div class="card-head">
         <h2 id="summary-title">Site summary</h2>
@@ -113,6 +116,20 @@
       <div id="summary-body"></div>
     </section>
   </div>
+
+  <aside id="results" class="results brand-panel" hidden aria-labelledby="results-title">
+    <div class="results-head">
+      <h2 id="results-title">Results</h2>
+      <button type="button" id="results-close" aria-label="Close results">×</button>
+    </div>
+    <div id="results-find" class="results-body">
+      <div id="find-status" class="status" role="status" aria-live="polite"></div>
+      <div id="find-results"></div>
+    </div>
+    <div id="results-muni" class="results-body" hidden>
+      <div id="muni-profile" aria-live="polite"></div>
+    </div>
+  </aside>
 </main>
 </div>
 
