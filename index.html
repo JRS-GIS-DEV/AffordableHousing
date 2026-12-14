@@ -21,6 +21,8 @@
   <img class="app-logo" src="assets/montco-logo.svg" alt="Montgomery County, Pennsylvania">
   <h1 class="app-title">Affordable Housing Site Explorer</h1>
   <span class="app-badge">Mockup</span>
+  <button type="button" id="sources-btn" class="header-btn" aria-haspopup="dialog"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-document"/></svg><span>Data Sources</span></button>
+  <button type="button" id="method-btn" class="header-btn" aria-haspopup="dialog"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chart"/></svg><span>Fit Score Method</span></button>
 </header>
 
 <main class="app">
@@ -99,13 +101,32 @@
       the U.S. Census Bureau and Montgomery County GIS; not for official determinations.</p>
   </aside>
 
+  <section id="summary" class="summary col brand-panel is-empty" aria-labelledby="summary-title">
+    <div class="col-head on-cobalt">
+      <h2 id="summary-title" tabindex="-1"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-document"/></svg> Site Summary</h2>
+      <div class="card-tools">
+        <div id="pager" class="pager" role="group" aria-label="Step through found sites" hidden>
+          <button type="button" id="pg-prev" class="icon-btn" aria-label="Previous site"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-left"/></svg></button>
+          <span id="pg-pos" aria-live="polite">1 of 1</span>
+          <button type="button" id="pg-next" class="icon-btn" aria-label="Next site"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-right"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="summary-nav">
+      <button type="button" id="summary-close"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-left"/></svg> Back to Filters</button>
+      <button type="button" id="summary-restart"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh"/></svg> Start Over</button>
+    </div>
+    <div id="summary-body" class="col-body">
+      <p class="empty-state"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-pin"/></svg><span>Click a parcel on the map, search for an address, or pick a site from <strong>Sites Found</strong> to see its summary here.</span></p>
+    </div>
+  </section>
+
   <div class="map-wrap col">
     <div id="map" role="region" aria-label="Map"></div>
     <div class="map-tools">
-      <button type="button" id="locate-btn" class="map-btn" aria-label="Zoom to my location" title="Zoom to my location"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-locate"/></svg></button>
+      <button type="button" id="imagery-btn" class="map-btn" aria-pressed="false" aria-label="Aerial imagery" title="Aerial imagery"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-map"/></svg></button>
       <button type="button" id="layers-btn" class="map-btn" aria-expanded="false" aria-controls="layers-win" aria-label="Map layers" title="Map layers"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-layers"/></svg></button>
     </div>
-    <p id="map-msg" class="map-msg" role="status" hidden></p>
     <div class="north" aria-hidden="true"><span>N</span><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-navigate"/></svg></div>
     <section id="layers-win" class="layers-win brand-panel" hidden aria-labelledby="layers-title">
       <div class="card-head">
@@ -116,22 +137,6 @@
     </section>
   </div>
 
-  <section id="summary" class="summary col brand-panel is-empty" aria-labelledby="summary-title">
-    <div class="col-head on-cobalt">
-      <h2 id="summary-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-document"/></svg> Site Summary</h2>
-      <div class="card-tools">
-        <div id="pager" class="pager" role="group" aria-label="Step through found sites" hidden>
-          <button type="button" id="pg-prev" class="icon-btn" aria-label="Previous site"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-left"/></svg></button>
-          <span id="pg-pos" aria-live="polite">1 of 1</span>
-          <button type="button" id="pg-next" class="icon-btn" aria-label="Next site"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-right"/></svg></button>
-        </div>
-        <button type="button" id="summary-close" class="icon-btn" aria-label="Clear site summary" title="Clear"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-close"/></svg></button>
-      </div>
-    </div>
-    <div id="summary-body" class="col-body">
-      <p class="empty-state"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-pin"/></svg><span>Click a parcel on the map, search for an address, or pick a site from <strong>Sites Found</strong> to see its summary here.</span></p>
-    </div>
-  </section>
 
   <aside id="results" class="results col brand-panel" aria-labelledby="results-title">
     <div class="col-head">
@@ -145,9 +150,24 @@
     </div>
   </aside>
 
-  <div class="landscape" aria-hidden="true"></div>
 </main>
 </div>
+
+<dialog id="method-win" class="method-win brand-panel" aria-labelledby="method-title">
+  <div class="card-head">
+    <h2 id="method-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chart"/></svg> Fit Score Methodology</h2>
+    <button type="button" id="method-close" class="icon-btn" aria-label="Close fit score methodology"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-close"/></svg></button>
+  </div>
+  <div id="method-body"></div>
+</dialog>
+
+<dialog id="sources-win" class="method-win sources-win brand-panel" aria-labelledby="sources-title">
+  <div class="card-head">
+    <h2 id="sources-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-document"/></svg> Data Sources</h2>
+    <button type="button" id="sources-close" class="icon-btn" aria-label="Close data sources"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-close"/></svg></button>
+  </div>
+  <div id="sources-body"></div>
+</dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
   integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>

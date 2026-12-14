@@ -20,6 +20,7 @@
     parcels: MCGIS + '/Parcels/Montgomery_County_Parcels/FeatureServer/10',
     assess: COUNTY + '/Montgomery_County_Assessment_Data/FeatureServer/0',   // a table: PARCEL = parcels' TAXPIN
     address: COUNTY + '/Montgomery_County_Address_Points/FeatureServer/2',
+    geocoder: MCGIS + '/Locators/Composite_Locator/GeocodeServer',   // the county's composite locator: keyless, CORS
     landuse: COUNTY + '/Montgomery_County_Land_Use_2025/FeatureServer/0',
     zoning: MCGIS + '/Zoning/Montgomery_County_Municipal_Zoning/FeatureServer/11',
     sewer: COUNTY + '/Existing_Sewer_Service_Areas/FeatureServer/2',
@@ -38,6 +39,7 @@
     bus: DVRPC + '/septa_transitroutes/FeatureServer/0',
     busStops: DVRPC + '/septa_transitstops/FeatureServer/0',   // one row per stop, route and direction
     schools: COUNTY + '/Montgomery_County_Schools/FeatureServer/0',
+    streets: MCGIS + '/Streets/Montgomery_County_Streets/FeatureServer/9',   // 911 centerline: roadway distance in the site summary
     snap: 'https://services1.arcgis.com/RLQu0rK7h4kbsBq5/arcgis/rest/services/snap_retailer_location_data/FeatureServer/0',   // USDA FNS
     wic: COUNTY + '/SNAP_or_WIC_Retailers/FeatureServer/0',   // no live WIC source exists; the county's copy of the state list
     childcare: 'https://data.pa.gov/resource/ajn5-kaxt.json',   // PA DHS certified providers (Socrata), refreshed monthly
@@ -73,6 +75,13 @@
 
   /* County brand colours and tints of them (CLAUDE.md: no new hues). */
   const C = { cobalt: '#03425c', marigold: '#fab223', frost: '#a9dcd6', evergreen: '#223f33', gray: '#999999', linen: '#f4e3cf' };
+  /* Food stores on the map: the symbol says the store type, and a Marigold ring says it also takes WIC. */
+  const STORE_KINDS = {
+    grocery: { label: 'Supermarket or grocery store', shape: 'cart', fill: C.evergreen },
+    convenience: { label: 'Convenience store', shape: 'store', fill: C.cobalt },
+    other: { label: 'Specialty store, market or other', shape: 'basket', fill: '#4e655c' },   // Evergreen with 20% white
+  };
+  let storesWicOk = true;   // false when the WIC list did not load, so the map has no rings
   const ZONING = {
     'Residential': '#fdd17b', 'Mixed Use': '#e09b10', 'Commercial': '#6f93a3', 'Business Park/Office': '#b9cbd3',
     'Industrial': '#8c8c8c', 'Institutional': '#a9dcd6', 'Open Space/Recreation': '#8fa199', 'No Data': '#f4e3cf',
@@ -89,6 +98,15 @@
   /* ---------- Helpers ---------- */
   const $ = (s) => document.querySelector(s);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  /* Addresses and towns in normal case, not capitals: "100 W MAIN ST" reads "100 W Main St". Directions, the state,
+     route prefixes and unit letters stay capitals; ordinals go lower ("2ND" reads "2nd"). */
+  const ADDR_CAPS = new Set(['N', 'S', 'E', 'W', 'NE', 'NW', 'SE', 'SW', 'PA', 'US', 'SR', 'PO']);
+  const addr = (v) => (v == null ? v : String(v).replace(/[A-Za-z0-9]+(?:'[A-Za-z]+)*/g, (w) => {
+    const u = w.toUpperCase();
+    if (ADDR_CAPS.has(u)) return u;
+    if (/^\d/.test(w)) return /^\d+(ST|ND|RD|TH)$/.test(u) ? w.toLowerCase() : u;   // 2nd, but 12B and #104 as written
+    return (u[0] + w.slice(1).toLowerCase()).replace(/^(Mc|O')([a-z])/, (m, a, b) => a + b.toUpperCase());   // McKean, O'Neill
+  }));
   /* Icons come from the traced sprite (assets/icons.svg, built by scripts/trace). */
   const icon = (name) => `<svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-${name}"/></svg>`;
   const num = (v, d = 0) => (v == null || !Number.isFinite(+v) ? '—' : (+v).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }));
@@ -107,6 +125,19 @@
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       if (j.error) throw new Error(j.error.message || 'query error');
+      return j;
+    } finally { clearTimeout(t); }
+  }
+  /* The county geocoder: suggest as the user types, then resolve the chosen suggestion's magicKey to a point.
+     Like /query, a rejected request comes back as HTTP 200 with an error body. */
+  async function locate(op, params) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch(SRC.geocoder + '/' + op + '?' + new URLSearchParams({ f: 'json', ...params }), { signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (j.error) throw new Error(j.error.message || 'locator error');
       return j;
     } finally { clearTimeout(t); }
   }
@@ -144,11 +175,15 @@
   }
   /* When a source last changed: ArcGIS layers report it in editingInfo, Socrata in its metadata. Some services
      (DVRPC's) report nothing, and then no date is shown. */
-  async function asOfDate(src) {
+  async function asOfMs(src) {
     const r = await fetch(src === 'childcare' ? SRC.childcareMeta : SRC[src] + '?f=json');
     const j = await r.json();
     const ms = src === 'childcare' ? Date.parse(j.dataUpdatedAt) : j.editingInfo && (j.editingInfo.dataLastEditDate || j.editingInfo.lastEditDate);
-    return Number.isFinite(ms) ? new Date(ms).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : null;
+    return Number.isFinite(ms) ? ms : null;
+  }
+  async function asOfDate(src) {
+    const ms = await asOfMs(src);
+    return ms == null ? null : new Date(ms).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
   }
   const atPoint = (lng, lat) => ({ geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: '4326', spatialRel: 'esriSpatialRelIntersects' });
 
@@ -174,6 +209,149 @@
     }
     return best ? { f: best, d: mi(xy, best.geometry.coordinates) } : null;
   }
+
+  /* ---------- Roadway distance ---------- */
+  /* The site summary measures along the county's 911 street centerline, not in a straight line. Its segments break
+     at intersections and carry a z-level at each end, so an overpass doesn't join the road under it. Limited-access
+     highways (NENA class Primary) and their ramps are left out: nobody walks them. Distance runs from the point where
+     the site, and each place, meets its nearest road; the short leg off the road isn't added. Everything is worked in
+     flat local miles around the site, good to well under a metre at this scale. */
+  const NET_FETCH_MI = NEARBY_MI + 0.3;   // roads, and candidate places, this far out in a straight line
+  const SHED_BUFFER_MI = 300 / 5280;      // the shed drawn on the map: reachable roads widened by 300 ft
+  const MI_LAT = 69.05, MI_LNG = 69.05 * KX;
+  /* The WIC list has no store type and its own geocoding, up to a few hundred feet off USDA's. A WIC store matches
+     the nearest SNAP store within ½ mile that shares its first name word (3+ letters) or its store number. */
+  const storeKey = (name) => {
+    const u = String(name || '').toUpperCase().replace(/[^A-Z0-9# ]/g, '');
+    return { w: u.split(' ').find((x) => x.length > 2) || '', n: (u.match(/\d{2,}/) || [''])[0] };
+  };
+  function wicMatch(w, feats) {
+    const [x, y] = w.geometry.coordinates, kw = storeKey(w.properties.Store_Name);
+    let best = null, bd = 0.5;
+    for (const f of feats) {
+      const [fx, fy] = f.geometry.coordinates, d = Math.hypot((fx - x) * MI_LNG, (fy - y) * MI_LAT);
+      if (d > bd) continue;
+      const ks = storeKey(f.properties.Store_Name);
+      if ((kw.n && kw.n === ks.n) || (kw.w && kw.w === ks.w)) { best = f; bd = d; }
+    }
+    return best;
+  }
+  function storeKind(p) {
+    if (GROCERY_TYPES.includes(p.Store_Type)) return 'grocery';
+    if (p.Store_Type === 'Convenience Store') return 'convenience';
+    if (p.Store_Type) return 'other';
+    return /farm/i.test(p.Store_Name || '') ? 'other' : 'grocery';   // an unmatched WIC store: by name, nearly all supermarkets
+  }
+  async function roadNet(xy) {
+    const dx = NET_FETCH_MI / MI_LNG, dy = NET_FETCH_MI / MI_LAT;
+    const fc = await queryAll(SRC.streets, { where: "RoadClass IS NULL OR RoadClass NOT IN ('Primary', 'Ramp')", outFields: 'From_ZLEV,To_ZLEV',
+      geometry: [xy[0] - dx, xy[1] - dy, xy[0] + dx, xy[1] + dy].join(','), geometryType: 'esriGeometryEnvelope', inSR: '4326',
+      spatialRel: 'esriSpatialRelIntersects', geometryPrecision: '7' });
+    const P = ([lng, lat]) => [(lng - xy[0]) * MI_LNG, (lat - xy[1]) * MI_LAT];
+    const ids = new Map(), adj = [], edges = [];
+    const node = (c, z) => {
+      const k = c[0].toFixed(6) + ',' + c[1].toFixed(6) + ',' + (z || 0);
+      let i = ids.get(k);
+      if (i === undefined) { i = adj.length; ids.set(k, i); adj.push([]); }
+      return i;
+    };
+    for (const f of fc.features) {
+      const g = f.geometry, parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+      parts.forEach((ll, pi) => {
+        if (ll.length < 2) return;
+        const pts = ll.map(P), cum = [0];
+        for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+        const a = node(ll[0], pi === 0 ? f.properties.From_ZLEV : 0);
+        const b = node(ll[ll.length - 1], pi === parts.length - 1 ? f.properties.To_ZLEV : 0);
+        const e = { a, b, ll, pts, cum, len: cum[cum.length - 1] };
+        edges.push(e); adj[a].push([b, e.len]); adj[b].push([a, e.len]);
+      });
+    }
+    return edges.length ? { P, adj, edges } : null;
+  }
+  /* The nearest point on the network to p (local miles): its edge and how far along it. */
+  function snap(net, p) {
+    let best = null, bd = Infinity;
+    for (const e of net.edges) {
+      const q = e.pts;
+      for (let i = 1; i < q.length; i++) {
+        const x1 = q[i - 1][0], y1 = q[i - 1][1], vx = q[i][0] - x1, vy = q[i][1] - y1, L2 = vx * vx + vy * vy;
+        const t = L2 ? Math.max(0, Math.min(1, ((p[0] - x1) * vx + (p[1] - y1) * vy) / L2)) : 0;
+        const ex = x1 + t * vx - p[0], ey = y1 + t * vy - p[1], d = ex * ex + ey * ey;
+        if (d < bd) { bd = d; best = { e, s: e.cum[i - 1] + t * Math.sqrt(L2) }; }
+      }
+    }
+    return best;
+  }
+  /* Shortest road distance from a snapped start to every node, out to NEARBY_MI (Dijkstra; a few thousand nodes). */
+  function walk(net, from) {
+    const n = net.adj.length, dist = new Float64Array(n).fill(Infinity), done = new Uint8Array(n);
+    dist[from.e.a] = from.s;
+    dist[from.e.b] = Math.min(dist[from.e.b], from.e.len - from.s);
+    for (;;) {
+      let u = -1, du = Infinity;
+      for (let i = 0; i < n; i++) if (!done[i] && dist[i] < du) { du = dist[i]; u = i; }
+      if (u < 0 || du > NEARBY_MI) break;
+      done[u] = 1;
+      for (const [v, w] of net.adj[u]) if (du + w < dist[v]) dist[v] = du + w;
+    }
+    return dist;
+  }
+  function roadMi(route, q) {
+    const { dist, from } = route;
+    let d = Math.min(dist[q.e.a] + q.s, dist[q.e.b] + q.e.len - q.s);
+    if (q.e === from.e) d = Math.min(d, Math.abs(q.s - from.s));
+    return d;
+  }
+  /* The part of an edge between two distances along it, as lng/lat. */
+  function slice(e, s0, s1) {
+    const at = (s) => {
+      let i = 1;
+      while (i < e.cum.length - 1 && e.cum[i] < s) i++;
+      const seg = e.cum[i] - e.cum[i - 1], t = seg ? (s - e.cum[i - 1]) / seg : 0, p = e.ll[i - 1], q = e.ll[i];
+      return [[p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])], i];
+    };
+    const [p0, i0] = at(s0), [p1, i1] = at(s1);
+    return [p0, ...e.ll.slice(i0, i1), p1];
+  }
+  /* Every stretch of road reachable within NEARBY_MI, as lng/lat lines: an edge can be reached from either end
+     (or from the start, if it's on it) and is cut where the half mile runs out. */
+  function reached(route) {
+    const { net, dist, from } = route, R = NEARBY_MI, out = [];
+    for (const e of net.edges) {
+      const iv = [];
+      if (R - dist[e.a] > 0) iv.push([0, Math.min(e.len, R - dist[e.a])]);
+      if (R - dist[e.b] > 0) iv.push([Math.max(0, e.len - (R - dist[e.b])), e.len]);
+      if (e === from.e) iv.push([Math.max(0, from.s - R), Math.min(e.len, from.s + R)]);
+      iv.sort((x, y) => x[0] - y[0]);
+      const merged = [];
+      for (const v of iv) {
+        const last = merged[merged.length - 1];
+        if (last && v[0] <= last[1]) last[1] = Math.max(last[1], v[1]); else merged.push(v);
+      }
+      for (const [s0, s1] of merged) if (s1 > s0) out.push(slice(e, s0, s1));
+    }
+    return out;
+  }
+  /* Roads around a site, walked out from it: { net, from, dist }, or null if the street service didn't answer. */
+  async function routeFrom(xy) {
+    const net = await roadNet(xy);
+    if (!net) return null;
+    const from = snap(net, net.P(xy));
+    return { net, from, dist: walk(net, from) };
+  }
+  /* Places in fc within NEARBY_MI by road, nearest first, as [feature, miles]. */
+  const byRoad = (route, fc, xy) => within(fc, xy, NET_FETCH_MI)
+    .map((f) => [f, roadMi(route, snap(route.net, route.net.P(f.geometry.coordinates)))])
+    .filter(([, d]) => d <= NEARBY_MI).sort((x, y) => x[1] - y[1]);
+  /* The shed: reachable roads widened into an area. Falls back to the bare lines if the buffer fails. */
+  function shedShape(route) {
+    const lines = reached(route);
+    if (!lines.length) return null;
+    const ml = turf.multiLineString(lines);
+    try { return turf.buffer(ml, SHED_BUFFER_MI, { units: 'miles', steps: 4 }) || ml; } catch { return ml; }
+  }
+  /* ---------- end roadway distance ---------- */
 
   /* CSV with a spreadsheet-formula guard on text cells (numbers, including negative longitudes, pass as-is). */
   function csvCell(v) {
@@ -223,6 +401,22 @@
     snap: () => queryAll(SRC.snap, { ...ENV, where: "State='PA'", outFields: 'Store_Name,Store_Street_Address,City,Store_Type' }),
     grocery: async () => { const s = await getData('snap'); return { type: 'FeatureCollection', features: s.features.filter((f) => GROCERY_TYPES.includes(f.properties.Store_Type)) }; },
     wic: () => queryAll(SRC.wic, { where: "SNAP_WIC='WIC'", outFields: 'Store_Name,FullAdress,City' }),
+    /* The map's one store layer: every SNAP store with its type, flagged where it also takes WIC. A WIC store with
+       no SNAP match (see wicMatch) is added as its own point. Access counts and scoring still use the three lists above. */
+    stores: async () => {
+      const [snap, wic] = await Promise.all([getData('snap'), getData('wic').catch(() => null)]);
+      const feats = snap.features.filter((f) => f.geometry)
+        .map((f) => ({ ...f, properties: { ...f.properties, kind: storeKind(f.properties), wic: false } }));
+      for (const w of wic ? wic.features : []) {
+        if (!w.geometry) continue;
+        const m = wicMatch(w, feats);
+        if (m) { m.properties.wic = true; continue; }
+        const p = { Store_Name: w.properties.Store_Name, Store_Street_Address: w.properties.FullAdress, City: '', Store_Type: null, wic: true };
+        feats.push({ type: 'Feature', geometry: w.geometry, properties: { ...p, kind: storeKind(p) } });
+      }
+      storesWicOk = !!wic;
+      return { type: 'FeatureCollection', features: feats };
+    },
     /* Never email or phone, though the dataset has both. */
     childcare: () => socrata(SRC.childcare, { $select: 'facility_name,provider_type,facility_address,facility_city,star_level,capacity,geocoded_column',
       $where: 'within_box(geocoded_column, 40.48, -75.72, 39.98, -75.0)', $limit: '5000' }, 'geocoded_column'),
@@ -275,7 +469,7 @@
   map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
   L.control.zoom({ position: 'topleft', zoomInText: icon('plus'), zoomOutText: icon('minus') }).addTo(map);
   L.control.scale({ position: 'bottomleft', metric: false }).addTo(map);
-  [['context', 405], ['zones', 410], ['flood', 415], ['elig', 420], ['sites', 430], ['matches', 435], ['parcels', 440], ['bounds', 445], ['highlight', 450], ['dots', 455]]
+  [['context', 405], ['zones', 410], ['flood', 415], ['elig', 420], ['shed', 425], ['sites', 430], ['matches', 435], ['parcels', 440], ['bounds', 445], ['highlight', 450], ['dots', 455]]
     .forEach(([name, z]) => { map.createPane(name).style.zIndex = z; });
 
   /* Basemap: OpenFreeMap's keyless Positron vector style through the maplibre-gl-leaflet bridge, as CrashViewer
@@ -294,10 +488,28 @@
     L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
       { attribution: '&copy; OpenStreetMap &copy; CARTO', subdomains: 'abcd', maxNativeZoom: 19, maxZoom: 20 }).addTo(map);
   }
+  /* Aerial imagery: PASDA's tile cache of the PEMA 2021-2023 orthos, as ParcelViewer uses (see its app.js for why
+     not the county's uncached service or Esri World Imagery). Laid over the basemap rather than swapped for it. */
+  const imagery = L.tileLayer('https://imagery.pasda.psu.edu/arcgis/rest/services/PEMAImagery2021_2023cache/MapServer/tile/{z}/{y}/{x}',
+    { attribution: 'PA PEMA imagery via <a href="https://www.pasda.psu.edu" target="_blank" rel="noopener">PASDA</a>', maxNativeZoom: 20, maxZoom: 20, zIndex: 5 });
+  const imageryBtn = document.getElementById('imagery-btn');
+  imageryBtn.addEventListener('click', () => {
+    const on = !map.hasLayer(imagery);
+    if (on) imagery.addTo(map); else map.removeLayer(imagery);
+    imageryBtn.setAttribute('aria-pressed', String(on));
+  });
   map.attributionControl.addAttribution('HUD, EPA, FEMA, USDA FNS, PA DHS, DVRPC, U.S. Census Bureau, Montgomery County');
 
+  /* Pictograms on a 24-unit grid. The cart, store and basket are Lucide's shopping-cart, store and shopping-basket
+     (ISC licence, lucide.dev). */
+  const PICTO = {
+    store: '<path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/>',
+    basket: '<path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/>',
+    cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
+  };
   /* Point symbols: shape plus colour, so no layer depends on colour alone. */
-  function shapeSvg(shape, fill, stroke, s = 14) {
+  const RING = 4;   // px the WIC ring adds on each side of a store badge
+  function shapeSvg(shape, fill, stroke, s = 14, banded = false) {
     const h = s / 2;
     const path = (pts) => `<path d="M${pts.map((p) => p.map((v) => +v.toFixed(2)).join(' ')).join('L')}Z"/>`;
     const ring = (n, r, inner) => {   // regular polygon, point up; with inner, a star of n points
@@ -318,6 +530,14 @@
       star: path(ring(5, h - 0.3, (h - 0.3) * 0.45)),
       plus: path([[h - a, 1], [h + a, 1], [h + a, h - a], [e, h - a], [e, h + a], [h + a, h + a], [h + a, e], [h - a, e], [h - a, h + a], [1, h + a], [1, h - a], [h - a, h - a]]),
     }[shape];
+    if (PICTO[shape]) {   // a white pictogram on a round badge, white-ringed so it stands off the basemap;
+      // banded, a Marigold band edged in Cobalt around it (Marigold alone is too pale on the basemap)
+      const R = banded ? RING : 0, S = s + 2 * R, c = S / 2, k = (s * 0.62) / 24, o = R + (s - 24 * k) / 2;
+      return `<svg width="${S}" height="${S}" viewBox="0 0 ${S} ${S}" aria-hidden="true" focusable="false">`
+        + (banded ? `<circle cx="${c}" cy="${c}" r="${c - 0.6}" fill="${C.marigold}" stroke="${C.cobalt}" stroke-width="1.2"/>` : '')
+        + `<circle cx="${c}" cy="${c}" r="${h - 0.75}" fill="${fill}" stroke="#ffffff" stroke-width="1.5"/>`
+        + `<g transform="translate(${o.toFixed(2)} ${o.toFixed(2)}) scale(${k.toFixed(4)})" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${PICTO[shape]}</g></svg>`;
+    }
     return `<svg width="${s}" height="${s}" viewBox="0 0 ${s} ${s}" aria-hidden="true" focusable="false"><g fill="${fill}" stroke="${stroke}" stroke-width="1.5">${el}</g></svg>`;
   }
   function swatchSvg(def) {
@@ -335,42 +555,57 @@
     return `<svg viewBox="0 0 20 16" aria-hidden="true"><rect x="1.5" y="1.5" width="17" height="13" rx="2" fill="${fill}" fill-opacity="${s.fill === false ? 0 : Math.max(s.fillOpacity || 0.3, 0.3)}"`
       + ` stroke="${s.stroke === false ? fill : s.color}" stroke-width="${s.stroke === false ? 0 : 1.6}"${s.dashArray ? ` stroke-dasharray="3 2"` : ''}/></svg>`;
   }
+  /* Store key rows, for the Layers window (all of them) and the map legend (those in view). */
+  const WIC_RING = `<svg viewBox="0 0 22 22" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="10.4" fill="${C.marigold}" stroke="${C.cobalt}" stroke-width="1.2"/><circle cx="11" cy="11" r="7" fill="#ffffff"/></svg>`;
+  function storeRows(kinds, wic) {
+    return [...kinds.map((k) => [shapeSvg(STORE_KINDS[k].shape, STORE_KINDS[k].fill, '#ffffff', 14), STORE_KINDS[k].label]),
+      ...(wic ? [[WIC_RING, 'Ring: also accepts WIC']] : [])];
+  }
+  function storeLegendRows(l, b) {
+    const kinds = new Set();
+    let wic = false;
+    for (const m of l.getLayers()) {
+      if (!b.contains(m.getLatLng())) continue;
+      kinds.add(m.feature.properties.kind); wic = wic || m.feature.properties.wic;
+    }
+    return storeRows(Object.keys(STORE_KINDS).filter((k) => kinds.has(k)), wic);
+  }
 
   /* Popups: every value from a service is escaped. */
   const POPUPS = {
-    lihtc: (p) => `<h4>${esc(p.PROJECT || 'LIHTC property')}</h4><p>${esc(p.PROJ_ADD)}, ${esc(p.PROJ_CTY)}</p>`
+    lihtc: (p) => `<h4>${esc(p.PROJECT || 'LIHTC property')}</h4><p>${esc(addr(p.PROJ_ADD))}, ${esc(addr(p.PROJ_CTY))}</p>`
       + `<p>${num(p.LI_UNITS)} low-income of ${num(p.N_UNITS)} units</p><p>Placed in service ${esc(p.YR_PIS || '—')}</p>`,
-    home: (p) => `<h4>${esc(p.NAME || 'HOME-funded activity')}</h4><p>${esc(p.ADDRESS)}, ${esc(p.CITY)}</p>`
+    home: (p) => `<h4>${esc(p.NAME || 'HOME-funded activity')}</h4><p>${esc(addr(p.ADDRESS))}, ${esc(addr(p.CITY))}</p>`
       + `<p>${num(p.TOTAL_HOME_UNITS)} HOME units of ${num(p.TOTAL_UNITS)} · ${usd(p.TOTAL_HOME_FUND)} HOME</p><p>Grantee: ${esc(p.GRANTEE)}</p>`,
-    invested: (p) => `<h4>${esc(p.Project_Name || 'County-invested project')}</h4><p>${esc(p.Address)}</p>`
+    invested: (p) => `<h4>${esc(p.Project_Name || 'County-invested project')}</h4><p>${esc(addr(p.Address))}</p>`
       + `<p>${num(p.Number_of_Units)} units · ${esc(p.Senior__Multi_family || '')}</p>`,
     brownfields: (p) => {
       const link = /^https:\/\//i.test(p.facility_url || '') ? `<p><a href="${esc(p.facility_url)}" target="_blank" rel="noopener noreferrer">EPA record</a></p>` : '';
-      return `<h4>${esc(p.primary_name || 'Brownfield')}</h4><p>${esc(p.location_address)}, ${esc(p.city_name)}</p><p>EPA ACRES ${esc(p.pgm_sys_id)}</p>${link}`;
+      return `<h4>${esc(p.primary_name || 'Brownfield')}</h4><p>${esc(addr(p.location_address))}, ${esc(addr(p.city_name))}</p><p>EPA ACRES ${esc(p.pgm_sys_id)}</p>${link}`;
     },
     rail: (p) => `<h4>${esc(p.station)}</h4><p>SEPTA ${esc(p.line)} · ${esc(p.type)}</p>`,
     busStops: (p) => `<h4>${esc(p.name)}</h4><p>SEPTA stop · routes ${esc(p.routes)}</p>`,
     schools: (p) => `<h4>${esc(p.Name)}</h4><p>${esc(p.Type)} ${esc(p.School_Level)}</p><p>${esc(p.District)}</p>`,
-    grocery: (p) => `<h4>${esc(p.Store_Name)}</h4><p>${esc(p.Store_Street_Address)}, ${esc(p.City)}</p><p>${esc(p.Store_Type)} · accepts SNAP</p>`,
-    snap: (p) => `<h4>${esc(p.Store_Name)}</h4><p>${esc(p.Store_Street_Address)}, ${esc(p.City)}</p><p>${esc(p.Store_Type)} · accepts SNAP</p>`,
-    wic: (p) => `<h4>${esc(p.Store_Name)}</h4><p>${esc(p.FullAdress)}</p><p>Accepts WIC</p>`,
+    /* A store with no USDA type came from the WIC list alone: it isn't known to take SNAP. */
+    stores: (p) => `<h4>${esc(p.Store_Name)}</h4><p>${esc(addr([p.Store_Street_Address, p.City].filter(Boolean).join(', ')))}</p>`
+      + `<p>${p.Store_Type ? `${esc(p.Store_Type)} · accepts SNAP${p.wic ? ' and WIC' : ''}` : 'Accepts WIC'}</p>`,
     /* Family and group child care homes are private houses: no address in their popups. */
     childcare: (p) => {
       const home = /home/i.test(p.provider_type || '');
       const stars = p.star_level && p.star_level !== 'N/A' ? ' · Keystone ' + esc(p.star_level) : '';
       const cap = p.capacity && p.capacity !== 'N/A' ? `<p>Licensed for ${num(p.capacity)} children</p>` : '';
-      return `<h4>${esc(p.facility_name)}</h4>${home ? '' : `<p>${esc(p.facility_address)}, ${esc(p.facility_city)}</p>`}<p>${esc(p.provider_type)}${stars}</p>${cap}`;
+      return `<h4>${esc(p.facility_name)}</h4>${home ? '' : `<p>${esc(addr(p.facility_address))}, ${esc(addr(p.facility_city))}</p>`}<p>${esc(p.provider_type)}${stars}</p>${cap}`;
     },
-    hospitals: (p) => `<h4>${esc(p.Name)}</h4><p>${esc(p.Address)}, ${esc(p.City)}</p><p>${esc(p.Type || 'Hospital')}</p>`,
-    clinics: (p) => `<h4>${esc(p.CONAME)}</h4><p>${esc(p.ADDR)}, ${esc(p.CITY)}</p><p>Doctor's office or clinic</p>`,
+    hospitals: (p) => `<h4>${esc(p.Name)}</h4><p>${esc(addr(p.Address))}, ${esc(addr(p.City))}</p><p>${esc(p.Type || 'Hospital')}</p>`,
+    clinics: (p) => `<h4>${esc(p.CONAME)}</h4><p>${esc(addr(p.ADDR))}, ${esc(addr(p.CITY))}</p><p>Doctor's office or clinic</p>`,
   };
   const TITLE = { lihtc: 'PROJECT', home: 'NAME', invested: 'Project_Name', brownfields: 'primary_name', rail: 'station', schools: 'Name',
-    grocery: 'Store_Name', snap: 'Store_Name', wic: 'Store_Name', childcare: 'facility_name', hospitals: 'Name', clinics: 'CONAME' };
+    stores: 'Store_Name', childcare: 'facility_name', hospitals: 'Name', clinics: 'CONAME' };
 
   /* ---------- Layers ---------- */
   const LAYERS = [
     { id: 'vacant', group: 'Site screening', label: 'Vacant land (2025 land use)', data: 'vacant', pane: 'sites', on: true,
-      style: { color: C.evergreen, weight: 1, fillColor: C.evergreen, fillOpacity: 0.32 },
+      style: { stroke: false, fillColor: C.evergreen, fillOpacity: 0.32 },
       count: (fc) => `${num(fc.features.length)} parcels · ${num(fc.features.reduce((a, f) => a + (f.properties.Acres || 0), 0))} acres` },
     { id: 'landuse', group: 'Site screening', label: 'Land use (2025)', kind: 'bbox', minZoom: 14, url: SRC.landuse, outFields: 'MC_LU', pane: 'zones' },
     { id: 'zoning', group: 'Site screening', label: 'Zoning (by category)', kind: 'bbox', minZoom: 13, url: SRC.zoning, outFields: 'Code,Name,Category', pane: 'zones' },
@@ -404,12 +639,12 @@
       count: (fc) => `${num(fc.features.length)} stops` },
     { id: 'schools', group: 'Amenities', label: 'Schools', data: 'schools', asOf: 'schools', shape: 'circle', fill: '#ffffff', stroke: C.evergreen,
       count: (fc) => `${fc.features.length} schools` },
-    { id: 'grocery', group: 'Amenities', label: 'Supermarkets and grocery stores', data: 'grocery', clip: true, asOf: 'snap', shape: 'triangle', fill: C.frost, stroke: C.evergreen,
-      count: (fc) => `${fc.features.length} stores` },
-    { id: 'snap', group: 'Amenities', label: 'Stores accepting SNAP', data: 'snap', clip: true, asOf: 'snap', shape: 'pentagon', fill: '#8fa199', stroke: C.evergreen,
-      count: (fc) => `${fc.features.length} stores` },
-    { id: 'wic', group: 'Amenities', label: 'Stores accepting WIC', data: 'wic', asOf: 'wic', shape: 'star', fill: C.marigold, stroke: C.evergreen,
-      count: (fc) => `${fc.features.length} stores` },
+    /* One point per store; symbol(p) gives each its own badge, and legendRows its own legend rows. */
+    { id: 'stores', group: 'Amenities', label: 'Food stores (SNAP and WIC)', data: 'stores', clip: true, asOf: 'snap', shape: 'cart', size: 20, fill: C.evergreen, stroke: '#ffffff',
+      symbol: (p) => ({ ...STORE_KINDS[p.kind], stroke: '#ffffff', ring: p.wic, alt: STORE_KINDS[p.kind].label + (p.wic ? ', accepts WIC' : '') }),
+      legendRows: storeLegendRows,
+      count: (fc) => `${num(fc.features.length)} stores · `
+        + (storesWicOk ? `${num(fc.features.filter((f) => f.properties.wic).length)} take WIC` : 'WIC list unavailable') },
     { id: 'childcare', group: 'Amenities', label: 'Child care and early learning', data: 'childcare', clip: true, asOf: 'childcare', shape: 'hexagon', fill: C.frost, stroke: C.cobalt,
       count: (fc) => `${fc.features.length} providers` },
     { id: 'hospitals', group: 'Amenities', label: 'Hospitals', data: 'hospitals', asOf: 'hospitals', shape: 'plus', fill: C.cobalt, stroke: '#ffffff',
@@ -477,9 +712,21 @@
 
   function makeGeoLayer(def, fc) {
     if (def.shape) {
-      const icon = L.divIcon({ className: 'pt-icon', html: shapeSvg(def.shape, def.fill, def.stroke || '#ffffff', 14), iconSize: [14, 14], iconAnchor: [7, 7] });
+      const z = def.size || 14, icons = {};
+      const iconOf = (sym) => {   // one icon per symbol, shared by every marker that wears it
+        const key = sym.shape + sym.fill + (sym.ring ? '+ring' : '');
+        if (!icons[key]) {
+          const w = z + (sym.ring ? 2 * RING : 0);
+          icons[key] = L.divIcon({ className: 'pt-icon', html: shapeSvg(sym.shape, sym.fill, sym.stroke || '#ffffff', z, sym.ring), iconSize: [w, w], iconAnchor: [w / 2, w / 2] });
+        }
+        return icons[key];
+      };
       return L.geoJSON(fc, {
-        pointToLayer: (f, ll) => L.marker(ll, { icon, title: String(f.properties[TITLE[def.id]] || def.label), alt: def.label, riseOnHover: true }),
+        pointToLayer: (f, ll) => {
+          const sym = def.symbol ? def.symbol(f.properties) : def;
+          return L.marker(ll, { icon: iconOf(sym), title: String(f.properties[TITLE[def.id]] || def.label), alt: sym.alt || def.label,
+            riseOnHover: true, zIndexOffset: sym.ring ? 100 : 0 });   // ringed stores sit over their neighbours
+        },
         onEachFeature: (f, lyr) => lyr.bindPopup(POPUPS[def.id](f.properties)),
       });
     }
@@ -540,29 +787,33 @@
     }
     return def._p;
   }
+  /* Municipal scale: zoomed out past it the map draws only vacant land and municipal boundaries. Every other layer
+     is fetched and drawn from this zoom in (or its own minZoom, if closer), so the county view opens fast and uncluttered. */
+  const MUNI_ZOOM = 13, ALWAYS = new Set(['vacant', 'munis']);
+  const zoomedOut = (def) => !ALWAYS.has(def.id) && map.getZoom() < Math.max(def.minZoom || 0, MUNI_ZOOM);
   async function setVisible(def) {
     if (def.legend) def.legend.hidden = !def.box.checked;
     if (def.extraCtl) def.extraCtl.hidden = !def.box.checked;
     try {
-      const lyr = await ensureLayer(def);
-      if (def.box.checked && !zoomedOut(def)) lyr.addTo(map); else map.removeLayer(lyr);
+      if (def.box.checked && !zoomedOut(def)) {
+        const lyr = await ensureLayer(def);
+        if (def.box.checked && !zoomedOut(def)) lyr.addTo(map);   // still wanted once it has loaded
+      } else if (def.layer) map.removeLayer(def.layer);
     } catch (e) {
       console.warn(def.id, e);
       def.box.checked = false;
     }
-    updateZoomNotes();
+    noteZoom(def);
   }
-  /* Point layers with a minZoom are loaded whole but drawn only from that zoom in. */
-  const zoomedOut = (def) => def.kind === 'dots' && map.getZoom() < def.minZoom;
+  function noteZoom(def) {
+    if (def.box.checked && zoomedOut(def)) setMeta(def, 'Zoom in closer to see this layer');
+    else if (!def.meta.classList.contains('warn')) setMeta(def, '');
+  }
   function updateZoomNotes() {
     for (const def of LAYERS) {
-      if (!def.minZoom || !def.box) continue;
-      if (def.kind === 'dots' && def.layer) {
-        const show = def.box.checked && !zoomedOut(def);
-        if (show !== map.hasLayer(def.layer)) { if (show) def.layer.addTo(map); else map.removeLayer(def.layer); }
-      }
-      if (def.box.checked && map.getZoom() < def.minZoom) setMeta(def, 'Zoom in closer to see this layer');
-      else if (!def.meta.classList.contains('warn')) setMeta(def, '');
+      if (!def.box) continue;
+      const want = def.box.checked && !zoomedOut(def);
+      if (want !== !!(def.layer && map.hasLayer(def.layer))) setVisible(def); else noteZoom(def);
     }
   }
   map.on('zoomend', updateZoomNotes);
@@ -622,6 +873,11 @@
         def.legend = document.createElement('ul'); def.legend.className = 'legend'; row.append(def.legend);
         getData('luInfo').then((lu) => { def.legend.innerHTML = legendList(Object.values(lu).map((v) => [v.color, v.label])).innerHTML; }).catch(() => {});
       }
+      if (def.id === 'stores') {
+        def.legend = document.createElement('ul'); def.legend.className = 'legend legend-1col';
+        def.legend.innerHTML = storeRows(Object.keys(STORE_KINDS), true).map(([sw, t]) => `<li><span class="swatch">${sw}</span>${esc(t)}</li>`).join('');
+        row.append(def.legend);
+      }
       if (def.id === 'acs') {
         const sel = document.createElement('select');
         sel.setAttribute('aria-label', 'Housing need measure');
@@ -635,7 +891,7 @@
         def.extraCtl = sel; row.append(sel);
         def.legend = document.createElement('ul'); def.legend.className = 'legend'; row.append(def.legend);
       }
-      def.box.addEventListener('change', () => setVisible(def));
+      def.box.addEventListener('change', () => { shedAuto.delete(def.id); setVisible(def); });
       if (def.legend) def.legend.hidden = !def.on;
       if (def.extraCtl) def.extraCtl.hidden = !def.on;
       if (def.on) setVisible(def);
@@ -654,23 +910,6 @@
   $('#layers-close').addEventListener('click', () => setLayersOpen(false, true));
   layersWin.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setLayersOpen(false, true); } });
 
-  /* Locate: the browser's own geolocation (asks permission; works on localhost or HTTPS). Nothing leaves the page. */
-  const mapMsg = $('#map-msg'), here = L.layerGroup().addTo(map);
-  let msgTimer = 0;
-  function mapMessage(text) {
-    clearTimeout(msgTimer);
-    mapMsg.textContent = text; mapMsg.hidden = !text;
-    if (text) msgTimer = setTimeout(() => { mapMsg.hidden = true; }, 6000);
-  }
-  $('#locate-btn').addEventListener('click', () => { mapMessage('Finding your location…'); map.locate({ setView: true, maxZoom: 16 }); });
-  map.on('locationfound', (e) => {
-    here.clearLayers();
-    L.circle(e.latlng, { radius: e.accuracy, color: C.cobalt, weight: 1, fillOpacity: 0.08, interactive: false }).addTo(here);
-    L.circleMarker(e.latlng, { radius: 7, color: '#ffffff', weight: 2, fillColor: C.cobalt, fillOpacity: 1, interactive: false }).addTo(here);
-    mapMessage('');
-  });
-  map.on('locationerror', () => mapMessage('Your location is not available. Check the browser\'s location permission.'));
-
   /* ---------- Site summary ---------- */
   const highlight = L.layerGroup().addTo(map);
   let summarySeq = 0;
@@ -684,17 +923,72 @@
     return `<li class="flag ${on ? (warn ? 'warn' : 'yes') : 'no'}">${on && warn ? icon('warning') : ''}${esc(on ? yes : no)}</li>`;
   }
   const settled = (r) => (r.status === 'fulfilled' ? r.value : null);
-  /* The summary's Access section: data source, label, how to name the nearest one. */
+  /* The summary's Access section, counted within ½ mile: data source, label, how to name each one in the hover list. */
   const ACCESS = [
-    ['rail', 'Nearest rail station', (p) => `${esc(p.station)} <span class="hint-inline">(${esc(p.line)})</span>`],
-    ['busStops', 'Nearest bus stop', (p) => `${esc(p.name)} <span class="hint-inline">(routes ${esc(p.routes)})</span>`],
-    ['schools', 'Nearest school', (p) => esc(p.Name)],
-    ['grocery', 'Nearest grocery', (p) => esc(p.Store_Name)],
-    ['snap', 'Nearest SNAP store', (p) => esc(p.Store_Name)],
-    ['wic', 'Nearest WIC store', (p) => esc(p.Store_Name)],
-    ['childcare', 'Nearest child care', (p) => esc(p.facility_name)],
-    ['medical', 'Nearest hospital or doctor', (p) => esc(p.Name || p.CONAME)],
+    ['rail', 'Rail stations', (p) => `${esc(p.station)} <span class="hint-inline">(${esc(p.line)})</span>`],
+    ['busStops', 'Bus stops', (p) => `${esc(p.name)} <span class="hint-inline">(routes ${esc(p.routes)})</span>`],
+    ['schools', 'Schools', (p) => esc(p.Name)],
+    ['grocery', 'Grocery stores', (p) => esc(p.Store_Name)],
+    ['snap', 'SNAP stores', (p) => esc(p.Store_Name)],
+    ['wic', 'WIC stores', (p) => esc(p.Store_Name)],
+    ['childcare', 'Child care', (p) => esc(p.facility_name)],
+    ['medical', 'Hospitals and doctors', (p) => esc(p.Name || p.CONAME)],
   ];
+
+  /* The summary's Within ½ Mile groups: layer, heading, each place's name, and its second line (units). A group
+     with a second line lists its places as cards; one without, as compact rows. */
+  const NEAR_GROUPS = [
+    ['lihtc', 'LIHTC', (p) => p.PROJECT, (p) => `${num(p.LI_UNITS)} low-income units`],
+    ['home', 'HOME', (p) => p.NAME || addr(p.ADDRESS), (p) => `${num(p.TOTAL_HOME_UNITS)} units`],
+    ['invested', 'County-Invested', (p) => p.Project_Name, (p) => `${num(p.Number_of_Units)} units`],
+    ['brownfields', 'Brownfields', (p) => p.primary_name, null],
+  ];
+  const sitesN = (n) => `${num(n)} ${n === 1 ? 'site' : 'sites'}`;
+
+  /* The ½-mile shed on the map: the reachable roads as an area, and the accordion's places in it, drawn whether or
+     not their layers are on. Opening an accordion group blinks that group's points. */
+  const shed = L.layerGroup().addTo(map);
+  let shedPts = {};
+  function drawShed(shape, groups) {
+    shed.clearLayers(); shedPts = {};
+    if (shape) L.geoJSON(shape, { pane: 'shed', interactive: false,
+      style: { color: C.cobalt, weight: 2, dashArray: '6 4', fillColor: C.frost, fillOpacity: 0.3 } }).addTo(shed);
+    for (const { k, fs } of groups) {
+      if (!fs) continue;
+      const def = byId[k];
+      const ic = L.divIcon({ className: 'pt-icon shed-pt', html: shapeSvg(def.shape, def.fill, def.stroke || '#ffffff', 18), iconSize: [18, 18], iconAnchor: [9, 9] });
+      shedPts[k] = fs.map(([f]) => {
+        const [lng, lat] = f.geometry.coordinates;
+        return L.marker([lat, lng], { icon: ic, title: String(f.properties[TITLE[k]] || def.label), alt: def.label, zIndexOffset: 500 })
+          .bindPopup(POPUPS[k](f.properties)).addTo(shed);
+      });
+    }
+  }
+  function blink(k) {
+    for (const m of shedPts[k] || []) {
+      const el = m.getElement();
+      if (!el) continue;
+      el.classList.remove('blink'); void el.offsetWidth; el.classList.add('blink');   // restart if it's already blinking
+      m.setZIndexOffset(1000);
+      clearTimeout(m._blinkT);
+      m._blinkT = setTimeout(() => { el.classList.remove('blink'); m.setZIndexOffset(500); }, 3100);
+    }
+  }
+  function fitClear(bounds) { map.fitBounds(bounds, { maxZoom: 18, padding: [20, 20] }); }
+  /* With a shed on the map, food stores come on. Start Over turns off only those the shed turned on;
+     ticking or unticking one by hand takes it out of the shed's hands. */
+  const SHED_LAYERS = ['stores'], shedAuto = new Set();
+  function shedLayersOn() {
+    for (const id of SHED_LAYERS) {
+      const def = byId[id];
+      if (!def.box || def.box.checked) continue;
+      def.box.checked = true; shedAuto.add(id); setVisible(def);
+    }
+  }
+  function shedLayersOff() {
+    for (const id of shedAuto) { const def = byId[id]; def.box.checked = false; setVisible(def); }
+    shedAuto.clear();
+  }
 
   /* The pager steps through the Sites Found list while a summary came from it; a map click or search ends it. */
   let pager = null;   // { list, i }
@@ -708,22 +1002,40 @@
   function openSite(list, i) {
     pager = { list, i };
     const s = list[i];
-    /* Where the summary floats over the map (mid widths), keep the site clear of it */
-    const floating = matchMedia('(min-width: 821px) and (max-width: 1500px)').matches;
-    map.fitBounds(L.geoJSON(s.f).getBounds().pad(0.4), { maxZoom: 18, paddingBottomRight: [floating ? 360 : 0, 0] });
+    fitClear(L.geoJSON(s.f).getBounds().pad(0.4));   // at once; the summary then fits the ½-mile shed
     siteSummary(L.latLng(s.xy[1], s.xy[0]), true);
   }
   $('#pg-prev').addEventListener('click', () => { if (pager && pager.i > 0) openSite(pager.list, pager.i - 1); });
   $('#pg-next').addEventListener('click', () => { if (pager && pager.i < pager.list.length - 1) openSite(pager.list, pager.i + 1); });
   const SUMMARY_EMPTY = $('#summary-body').innerHTML;
 
+  /* The summary takes the filters panel's place; the filters are hidden (not just covered), so nothing under it
+     takes focus. Focus follows it when it opens from the panel, as from a search pick. */
+  const sidePanel = $('.side');
+  function showSummary() {
+    const fromSide = sidePanel.contains(document.activeElement);
+    $('#summary').classList.remove('is-empty');
+    sidePanel.hidden = true;
+    if (fromSide) $('#summary-title').focus();
+  }
+  function closeSummary() {
+    const hadFocus = $('#summary').contains(document.activeElement);
+    summarySeq++; pager = null; drawPager();
+    $('#summary').classList.add('is-empty'); sidePanel.hidden = false;
+    $('#summary-body').innerHTML = SUMMARY_EMPTY; highlight.clearLayers();
+    shed.clearLayers(); shedPts = {}; if (!map.hasLayer(shed)) shed.addTo(map);
+    if (hadFocus) $('#search-input').focus();
+  }
+
   async function siteSummary(latlng, keepPager) {
     const my = ++summarySeq;
     const card = $('#summary'), body = $('#summary-body');
     if (!keepPager) pager = null;
     drawPager();
-    card.classList.remove('is-empty');
+    showSummary();
     body.innerHTML = '<p class="loading">Looking up this site…</p>';
+    shed.clearLayers(); shedPts = {};
+    if (!map.hasLayer(shed)) shed.addTo(map);   // its checkbox starts ticked on every summary
     const xy = [latlng.lng, latlng.lat];
     const pt = atPoint(xy[0], xy[1]);
     const noGeom = { ...pt, returnGeometry: 'false' };
@@ -748,13 +1060,13 @@
       if (a) address = a.features.map((f) => f.properties.Full_Address).filter(Boolean)[0] || null;
       if (asmt && asmt.features && asmt.features.length) owner = ownerType(String(asmt.features[0].attributes.LAND_USE || '').trim());
     }
+    const centre = parcel && parcel.geometry ? turf.pointOnFeature(parcel).geometry.coordinates : xy;
     const names = ['munis', 'oz', 'qct', 'dda', 'lihtc', 'home', 'invested', 'brownfields', 'acs', 'luInfo', ...ACCESS.map((a) => a[0])];
-    const got = await Promise.allSettled(names.map(getData));
+    const [got, route] = await Promise.all([Promise.allSettled(names.map(getData)), routeFrom(centre).catch((err) => { console.warn(err); return null; })]);
     const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
     if (my !== summarySeq) return;
 
     showHighlight(parcel && parcel.geometry);
-    const centre = parcel && parcel.geometry ? turf.pointOnFeature(parcel).geometry.coordinates : xy;
     const muni = polysAt(D.munis, centre)[0];
     const lu = settled(luR) && settled(luR).features[0];
     const luLabel = lu ? ((D.luInfo || {})[lu.properties.MC_LU] || {}).label || 'Class ' + lu.properties.MC_LU : null;
@@ -765,12 +1077,14 @@
     const sewer = settled(sewerR), water = settled(waterR);
     const tract = polysAt(D.acs, centre)[0];
     const oz = polysAt(D.oz, centre).length > 0, qct = polysAt(D.qct, centre).length > 0, dda = polysAt(D.dda, centre).length > 0;
-    const near = (k) => within(D[k], centre, NEARBY_MI);
-    const nLihtc = near('lihtc'), nHome = near('home'), nInv = near('invested'), nBf = near('brownfields');
+    /* [feature, road miles] within ½ mile by road, nearest first; null when the layer or the streets didn't load. */
+    const near = (k) => (D[k] && route ? byRoad(route, D[k], centre) : null);
+    const groups = NEAR_GROUPS.map(([k, label, name, sub]) => ({ k, label, name, sub, fs: near(k) }));
+    const nBf = groups.find((g) => g.k === 'brownfields').fs;
     const acres = parcel ? (parcel.properties.CALCACREAGE || acresOf(parcel)) : null;
 
     const rows = [
-      ['Site address', esc(address || (parcel ? 'No address point on this parcel' : 'Map location'))],
+      ['Site address', esc(addr(address) || (parcel ? 'No address point on this parcel' : 'Map location'))],
       ['Parcel ID', parcel ? `${esc(pin || '—')}${parcel.properties.ALTERNATEID ? ' · map ' + esc(parcel.properties.ALTERNATEID) : ''}` : 'No parcel here (street, rail or water)'],
       ['Municipality', esc(muni ? muni.properties.Name : '—')],
       ['Total area', acres != null ? `${num(acres, 2)} acres <span class="hint-inline">(${num(acres * 43560)} sq ft)</span>` : '—'],
@@ -786,18 +1100,37 @@
       sewer ? flag(sewer.features.length > 0, 'Public sewer', 'No public sewer') : '',
       water ? flag(water.features.length > 0, 'Public water', 'No public water') : '',
       flag(inSfha, '100-year floodplain', 'Outside floodplain', true),
-      flag(nBf.length > 0, `Brownfield within ½ mi (${nBf.length})`, 'No brownfield within ½ mi', true),
+      nBf ? flag(nBf.length > 0, `Brownfield within ½ mi (${nBf.length})`, 'No brownfield within ½ mi', true) : '',
     ].join('');
-    const list = (fs, fmt) => fs.map((f) => `<li>${fmt(f.properties)} <span class="hint-inline">${num(mi(centre, f.geometry.coordinates), 2)} mi</span></li>`).join('');
-    const nearHtml = [
-      list(nLihtc, (p) => `LIHTC: ${esc(p.PROJECT)} (${num(p.LI_UNITS)} low-income units)`),
-      list(nHome, (p) => `HOME: ${esc(p.NAME || p.ADDRESS)} (${num(p.TOTAL_HOME_UNITS)} units)`),
-      list(nInv, (p) => `County-invested: ${esc(p.Project_Name)} (${num(p.Number_of_Units)} units)`),
-      list(nBf, (p) => `Brownfield: ${esc(p.primary_name)}`),
-    ].join('') || '<li>None of the mapped affordable housing or brownfields</li>';
+    /* Within ½ Mile: one card per layer, open when it has places. A group with nothing in it can't open.
+       Each place has a pin button that opens it on the map; data-i is its index in shedPts[k]. */
+    const accHtml = groups.map(({ k, label, name, sub, fs }) => {
+      const def = byId[k], n = fs ? fs.length : null;
+      const head = `<span class="acc-sym" aria-hidden="true">${shapeSvg(def.shape, def.fill, def.stroke || '#ffffff', 14)}</span>`
+        + `<span class="acc-label">${esc(label)}</span><span class="acc-n" data-total="${n == null ? '' : sitesN(n)}">${n == null ? 'Unavailable' : n ? sitesN(n) : '0'}</span>`;
+      if (!n) return `<li class="acc is-empty" data-cat="${k}"><div class="acc-head">${head}`
+        + `<span class="acc-sub">${n == null ? 'Not available right now' : 'No sites within radius'}</span></div></li>`;
+      const places = fs.map(([f, d], i) => {
+        const p = f.properties, nm = esc(name(p) || def.label), mi = `<span class="mi">${num(d, 2)} mi</span>`;
+        const main = sub ? `<span class="place-name">${nm}</span><span class="place-sub">${esc(sub(p))} · ${mi}</span>`
+          : `<span class="place-name">${nm}</span> · ${mi}`;
+        return `<li class="place${sub ? ' card' : ''}"><span class="place-main">${main}</span>`
+          + `<button type="button" class="place-go" data-cat="${k}" data-i="${i}" aria-label="Show ${nm} on the map" title="Show on the map">${icon('pin')}</button></li>`;
+      }).join('');
+      return `<li class="acc" data-cat="${k}"><h4><button type="button" class="acc-head" aria-expanded="true" aria-controls="acc-${k}" data-cat="${k}">${head}</button></h4>`
+        + `<ul class="acc-body" id="acc-${k}">${places}</ul></li>`;
+    }).join('');
+    const nPlaces = groups.reduce((s, g) => s + (g.fs ? g.fs.length : 0), 0);
+    /* Access: how many are within ½ mile. Hovering or focusing a count lists them, one per line, nearest first. */
     const access = ACCESS.map(([k, label, fmt]) => {
-      const n = nearest(D[k], centre);
-      return [label, n ? `${fmt(n.f.properties)} — ${num(n.d, n.d < 1 ? 2 : 1)} mi` : (D[k] ? '—' : 'Unavailable')];
+      const fs = near(k);
+      if (!fs) return [label, 'Unavailable'];
+      if (!fs.length) return [label, '0'];
+      const MAX = 15, more = fs.length - MAX;
+      const items = fs.slice(0, MAX).map(([f, d]) => `<li>${fmt(f.properties)} — ${num(d, 2)} mi</li>`).join('')
+        + (more > 0 ? `<li>and ${num(more)} more</li>` : '');
+      return [label, `<span class="near-tip" tabindex="0" aria-describedby="near-${k}">${num(fs.length)}`
+        + `<span class="near-pop" role="tooltip" id="near-${k}"><ul>${items}</ul></span></span>`];
     });
     const t = tract && tract.properties;
     const acsRows = t ? [['Median household income', usd(t.medIncome)], ['Median gross rent', usd(t.medRent)],
@@ -806,20 +1139,86 @@
     const dl = (rs) => `<dl>${rs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
     body.innerHTML = dl(rows) + `<ul class="flags" aria-label="Site flags">${flags}</ul>`
-      + `<h3>${icon('pin')} Within ½ Mile</h3><ul class="nearby">${nearHtml}</ul>`
-      + `<h3>${icon('car')} Access</h3>${dl(access)}`
+      + `<h3 class="near-h"><span class="h-tile">${icon('pin')}</span> Within ½ Mile <span class="pill">by road</span></h3>`
+      + (route ? `<label class="switch"><input type="checkbox" role="switch" id="shed-show" checked><span class="switch-track" aria-hidden="true"></span> Show ½-mile road shed on map</label>`
+        : '<p class="hint">The county street service did not respond, so distances by road are unavailable.</p>')
+      + (nPlaces ? `<div class="near-search">${icon('search')}<input type="search" id="near-q" autocomplete="off" spellcheck="false"`
+        + ` placeholder="Search places by name…" aria-label="Search places within ½ mile" aria-controls="near-list" aria-describedby="near-status"></div>`
+        + '<p id="near-status" class="sr-only" aria-live="polite"></p>' : '')
+      + `<ul class="acc-list" id="near-list">${accHtml}</ul>`
+      + `<h3>${icon('car')} Access</h3><p class="hint access-sub">Within ½ Mile</p>${dl(access)}`
       + (t ? `<h3>${icon('bars')} Census Tract ${esc(t.tract)} <span class="hint-inline">(ACS 5-year)</span></h3>${dl(acsRows)}` : '')
-      + '<p class="note-card">' + icon('info') + '<span>Flags are tested at a point inside the parcel. Distances are straight-line. Confirm zoning and flood status with the municipality and FEMA before any decision.</span></p>'
+      + '<p class="note-card">' + icon('info') + '<span>Flags are tested at a point inside the parcel. Distances run along the county street centerline, from where the site and each place meet their nearest road, leaving out limited-access highways and ramps. Confirm zoning and flood status with the municipality and FEMA before any decision.</span></p>'
       + `<div class="result-tools"><button type="button" id="summary-print">${icon('print')} Print Summary</button></div>`;
     $('#summary-print').addEventListener('click', () => printPage(true));
+    if (route) {
+      const shape = shedShape(route);
+      drawShed(shape, groups);
+      if (shape) fitClear(L.geoJSON(shape).getBounds());
+      shedLayersOn();
+      $('#shed-show').addEventListener('change', (e) => { if (e.target.checked) shed.addTo(map); else map.removeLayer(shed); });
+    }
   }
   map.on('click', (e) => siteSummary(e.latlng));
-  $('#summary-close').addEventListener('click', () => {
-    summarySeq++; pager = null; drawPager();
-    $('#summary').classList.add('is-empty'); $('#summary-body').innerHTML = SUMMARY_EMPTY; highlight.clearLayers();
+  /* Within ½ Mile: opening a group lists it and blinks its points on the map; a place's pin button pans to it and
+     opens its popup. Either shows the shed if it was off. */
+  const shedShow = () => { const box = $('#shed-show'); if (box && !box.checked) { box.checked = true; shed.addTo(map); } };
+  $('#summary-body').addEventListener('click', (e) => {
+    const go = e.target.closest('button.place-go');
+    if (go) {
+      const m = (shedPts[go.dataset.cat] || [])[+go.dataset.i];
+      if (!m) return;
+      shedShow();
+      map.panTo(m.getLatLng());
+      m.openPopup();
+      return;
+    }
+    const b = e.target.closest('button.acc-head');
+    if (!b) return;
+    const open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(open));
+    document.getElementById(b.getAttribute('aria-controls')).hidden = !open;
+    if (!open) return;
+    shedShow();
+    blink(b.dataset.cat);
+  });
+  /* Within ½ Mile search: hides places whose name doesn't contain the text, and counts what's left in each group
+     ("2 of 29"). A group with no matches closes; one with matches opens. */
+  $('#summary-body').addEventListener('input', (e) => {
+    if (e.target.id !== 'near-q') return;
+    const q = e.target.value.trim().toLowerCase();
+    let shown = 0;
+    for (const g of document.querySelectorAll('#near-list .acc:not(.is-empty)')) {
+      const places = [...g.querySelectorAll('.place')];
+      let n = 0;
+      for (const li of places) {
+        const hit = !q || li.querySelector('.place-name').textContent.toLowerCase().includes(q);
+        li.hidden = !hit; n += hit;
+      }
+      shown += n;
+      const pill = g.querySelector('.acc-n'), b = g.querySelector('button.acc-head');
+      pill.textContent = q ? `${num(n)} of ${num(places.length)}` : pill.dataset.total;
+      if (q) { b.setAttribute('aria-expanded', String(n > 0)); g.querySelector('.acc-body').hidden = !n; }
+    }
+    $('#near-status').textContent = q ? `${num(shown)} ${shown === 1 ? 'place matches' : 'places match'}` : '';
+  });
+  /* Escape hides an open Access list (WCAG 1.4.13); it comes back on the next hover or focus. */
+  $('#summary-body').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.matches('.near-tip')) e.target.classList.add('tip-off'); });
+  $('#summary-body').addEventListener('focusout', (e) => { if (e.target.matches('.near-tip')) e.target.classList.remove('tip-off'); });
+  $('#summary-body').addEventListener('mouseout', (e) => { const t = e.target.closest('.near-tip'); if (t && !t.contains(e.relatedTarget)) t.classList.remove('tip-off'); });
+  $('#summary-close').addEventListener('click', closeSummary);
+  /* Start Over: filters back to their defaults, Sites Found emptied, the summary and shed gone, the county in view. */
+  $('#summary-restart').addEventListener('click', () => {
+    closeSummary();
+    clearFind();
+    sInput.value = ''; sList.hidden = true;
+    selectTab($('#tab-find'));
+    shedLayersOff();
+    map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
+    sInput.focus();
   });
 
-  /* ---------- Search: county address points (UPI = parcel TAXPIN) or a 12-digit parcel ID ---------- */
+  /* ---------- Search: the county geocoder, or a 12-digit parcel ID ---------- */
   const sInput = $('#search-input'), sList = $('#search-results');
   let sTimer = 0, sSeq = 0;
   function goTo(latlng, zoom) { map.setView(latlng, zoom || 18); siteSummary(latlng); }
@@ -846,10 +1245,8 @@
         const fc = await query(SRC.parcels, { where: `TAXPIN='${digits}'`, outFields: 'TAXPIN' });
         items = fc.features.map((f) => ({ text: 'Parcel ' + f.properties.TAXPIN, ll: turf.pointOnFeature(f).geometry.coordinates }));
       } else {
-        const safe = raw.toUpperCase().replace(/[^A-Z0-9 .#-]/g, '').replace(/\s+/g, ' ');   // no quotes reach the WHERE clause
-        if (safe.length < 3) { sList.hidden = true; return; }
-        const fc = await query(SRC.address, { where: `UPPER(Full_Address) LIKE '${safe}%'`, outFields: 'Full_Address', resultRecordCount: '8', orderByFields: 'Full_Address' });
-        items = fc.features.filter((f) => f.geometry).map((f) => ({ text: f.properties.Full_Address, ll: f.geometry.coordinates }));
+        const j = await locate('suggest', { text: raw.slice(0, 120), maxSuggestions: '8' });
+        items = (j.suggestions || []).filter((x) => !x.isCollection && x.magicKey).map((x) => ({ text: x.text, key: x.magicKey }));
       }
     } catch { items = null; }
     if (my !== sSeq) return;
@@ -861,7 +1258,19 @@
       const li = document.createElement('li');
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = it.text;
-      b.addEventListener('click', () => { sList.hidden = true; sInput.value = it.text; goTo(L.latLng(it.ll[1], it.ll[0])); });
+      b.addEventListener('click', async () => {
+        sList.hidden = true; sInput.value = it.text;
+        let ll = it.ll;
+        if (!ll) {   // a geocoder suggestion: its magicKey resolves to the matched point
+          try {
+            const j = await locate('findAddressCandidates', { SingleLine: it.text, magicKey: it.key, outSR: '4326', maxLocations: '1' });
+            const c = (j.candidates || [])[0];
+            if (c && c.location) ll = [c.location.x, c.location.y];
+          } catch { /* reported below */ }
+        }
+        if (ll) { goTo(L.latLng(ll[1], ll[0])); return; }
+        sList.innerHTML = '<li class="empty">That address could not be located right now.</li>'; sList.hidden = false;
+      });
       li.append(b); sList.append(li);
     }
   }
@@ -930,6 +1339,110 @@
     + `public water ${SCORE.water}. Estimated homes: acres × ${BUILDABLE * 100}% buildable × `
     + Object.entries(DENSITY).map(([k, v]) => `${v}/acre ${k}`).join(', ')
     + ', none for other zoning. Weights and densities are placeholder assumptions, not zoning determinations.';
+
+  /* The Fit Score Method window, opened from the header. Built from SCORE_DIST, SCORE and DENSITY, so it can't drift from the scoring. */
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  $('#method-body').innerHTML = '<p>Every vacant site that Find Sites returns gets a fit score from 0 to 100. Higher means closer to daily needs '
+    + 'and already served by public utilities. The list of found sites is sorted by it.</p>'
+    + '<table class="stats"><caption>Distance factors</caption><thead><tr><th scope="col">Nearest…</th><th scope="col" class="n">Points</th>'
+    + '<th scope="col" class="n">Full points within</th><th scope="col" class="n">No points beyond</th></tr></thead><tbody>'
+    + Object.entries(SCORE_DIST).map(([k, [p, n, f]]) => `<tr><th scope="row">${esc(cap(DIST_LABEL[k]))}</th><td class="n">${p}</td><td class="n">${n} mi</td><td class="n">${f} mi</td></tr>`).join('')
+    + '</tbody></table>'
+    + '<p>Between the two distances the points fall off in a straight line. Distances are straight-line from a point inside the site. '
+    + '(The site summary\'s ½-mile counts are measured along roads instead.)</p>'
+    + '<table class="stats"><caption>Location and service factors</caption><thead><tr><th scope="col">Site is…</th><th scope="col" class="n">Points</th></tr></thead><tbody>'
+    + [['In a Qualified Census Tract or Difficult Development Area', SCORE.qctDda], ['In the public sewer service area', SCORE.sewer], ['In the public water service area', SCORE.water]]
+      .map(([k, v]) => `<tr><th scope="row">${k}</th><td class="n">${v}</td></tr>`).join('')
+    + `</tbody><tfoot><tr><th scope="row">Most points possible</th><td class="n">${Object.values(SCORE_DIST).reduce((a, [p]) => a + p, 0) + SCORE.qctDda + SCORE.sewer + SCORE.water}</td></tr></tfoot></table>`
+    + `<p><strong>Estimated homes</strong> = acres × ${BUILDABLE * 100}% buildable × homes per acre for the zoning category: `
+    + Object.entries(DENSITY).map(([k, v]) => `${v} per acre ${esc(k)}`).join(', ') + '; none for other zoning.</p>'
+    + '<p class="note-card">' + icon('info') + '<span>A factor whose data did not load scores nothing. The weights and densities are placeholder '
+    + 'assumptions, not zoning determinations.</span></p>';
+  const methodWin = $('#method-win');
+  $('#method-btn').addEventListener('click', () => methodWin.showModal());
+  $('#method-close').addEventListener('click', () => methodWin.close());
+  methodWin.addEventListener('click', (e) => { if (e.target === methodWin) methodWin.close(); });   // a click on the backdrop
+
+  /* Data Sources window: every dataset the app reads, by publisher. Links come from SRC, so the list can't drift
+     from what the app queries; a new or swapped source needs its line here. Last updated is read live, once per page
+     load, on first open: ArcGIS editingInfo or Socrata metadata via asOfMs, the ACS file's own build date, or "—"
+     where a service reports none (DVRPC, FEMA, the locator, basemaps). */
+  const SOURCES = [
+    ['Montgomery County GIS', [
+      ['munis', 'Municipal boundaries', 'Municipality filter and profiles; clips regional layers to the county'],
+      ['parcels', 'Parcels', 'Site shapes, parcel IDs and acreage'],
+      ['assess', 'Assessment data', 'Publicly owned land (government and school land-use codes only)'],
+      ['address', 'Address points', 'Site addresses in the summary'],
+      ['geocoder', 'Composite address locator', 'Address and parcel search'],
+      ['landuse', 'Land Use 2025', 'Vacant land searched by Find Sites'],
+      ['zoning', 'Municipal zoning', 'Zoning category filter and estimated homes'],
+      ['sewer', 'Existing sewer service areas', 'Public sewer filter, flag and fit score'],
+      ['water', 'Existing water service areas', 'Public water filter, flag and fit score'],
+      ['streets', 'Street centerlines (911)', 'Distances by road and the ½-mile road shed'],
+      ['invested', 'County-invested affordable housing', 'Map layer and Within ½ Mile'],
+      ['schools', 'Schools', 'Map layer, Access and fit score'],
+      ['hospitals', 'Hospitals', 'Map layer, Access and fit score'],
+      ['clinics', "Doctors' offices and clinics", 'Map layer, Access and fit score (name and address only)'],
+      ['wic', 'SNAP or WIC retailers', 'WIC stores (the county\'s copy of the state list)'],
+    ]],
+    ['U.S. Department of Housing and Urban Development (HUD)', [
+      ['lihtc', 'Low-Income Housing Tax Credit properties', 'Map layer and Within ½ Mile'],
+      ['home', 'HOME Program activity', 'Map layer and Within ½ Mile'],
+      ['qct', 'Qualified Census Tracts, 2026', 'Filter, flag and fit score'],
+      ['dda', 'Difficult Development Areas, 2026', 'Filter, flag and fit score'],
+      ['oz', 'Opportunity Zones', 'Filter and flag'],
+    ]],
+    ['Federal Emergency Management Agency (FEMA)', [
+      ['flood', 'National Flood Hazard Layer: flood hazard zones', 'Floodplain filter, flag and map layer'],
+    ]],
+    ['U.S. Environmental Protection Agency (EPA)', [
+      ['brownfields', 'Brownfields (ACRES)', 'Map layer, flag and Within ½ Mile'],
+    ]],
+    ['Delaware Valley Regional Planning Commission (DVRPC)', [
+      ['rail', 'Passenger rail stations', 'Rail filter, map layer, Access and fit score'],
+      ['bus', 'SEPTA transit routes', 'Bus routes map layer'],
+      ['busStops', 'SEPTA transit stops', 'Map layer, Access and fit score'],
+    ]],
+    ['U.S. Department of Agriculture, Food and Nutrition Service', [
+      ['snap', 'SNAP retailer locations', 'Food stores layer, grocery stores, Access and fit score'],
+    ]],
+    ['Pennsylvania Department of Human Services', [
+      ['childcare', 'Certified child care providers', 'Map layer, Access and fit score', 'https://data.pa.gov/d/ajn5-kaxt'],
+    ]],
+    ['U.S. Census Bureau', [
+      ['acs', 'American Community Survey 5-year estimates, by tract', 'Census Tract section and map layer', 'https://www.census.gov/programs-surveys/acs'],
+    ]],
+    ['Basemaps', [
+      [null, 'OpenFreeMap (OpenMapTiles, OpenStreetMap)', 'Street basemap', 'https://openfreemap.org'],
+      [null, 'PEMA 2021–2023 aerial imagery, via PASDA', 'Aerial imagery', 'https://www.pasda.psu.edu'],
+    ]],
+  ];
+  const fullDate = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  function updatedOf(k) {
+    if (!k) return Promise.resolve(null);
+    if (k === 'acs') return getData('acs').then((fc) => Date.parse(fc.metadata.built + 'T12:00'));
+    return asOfMs(k);
+  }
+  let sourcesBuilt = false;
+  function buildSources() {
+    sourcesBuilt = true;
+    $('#sources-body').innerHTML = '<p>Everything is read live from these public services when the app needs it, except the ACS table, '
+      + 'which is built from the Census API once a year. <strong>Last updated</strong> is the date each source reports for its last edit.</p>'
+      + SOURCES.map(([pub, rows]) => `<table class="stats sources"><caption>${esc(pub)}</caption>`
+        + '<thead><tr><th scope="col">Dataset</th><th scope="col">Used for</th><th scope="col" class="n">Last updated</th></tr></thead><tbody>'
+        + rows.map(([k, name, use, url]) => `<tr><th scope="row"><a href="${esc(url || SRC[k])}" target="_blank" rel="noopener">${esc(name)}</a></th>`
+          + `<td>${esc(use)}</td><td class="n" data-src="${k || ''}">${k ? 'Checking…' : '—'}</td></tr>`).join('')
+        + '</tbody></table>').join('')
+      + '<p class="note-card">' + icon('info') + '<span>A dash means the source does not report an edit date. Dates are when the data last changed '
+      + 'at its source, not when this app last read it.</span></p>';
+    for (const td of document.querySelectorAll('#sources-body td[data-src]:not([data-src=""])')) {
+      updatedOf(td.dataset.src).then((ms) => { td.textContent = ms == null ? '—' : fullDate(ms); }, () => { td.textContent = 'Unavailable'; });
+    }
+  }
+  const sourcesWin = $('#sources-win');
+  $('#sources-btn').addEventListener('click', () => { if (!sourcesBuilt) buildSources(); sourcesWin.showModal(); });
+  $('#sources-close').addEventListener('click', () => sourcesWin.close());
+  sourcesWin.addEventListener('click', (e) => { if (e.target === sourcesWin) sourcesWin.close(); });
 
   /* Publicly owned land: the assessment table's government and school land-use codes (99xx, about 5,250
      parcels), joined to parcel shapes by TAXPIN. Only the parcel number and code are read, never owner names.
@@ -1069,10 +1582,11 @@
       status('Could not load the site data. Check the connection and try again.');
     } finally { btn.disabled = false; }
   });
-  $('#find-reset').addEventListener('click', () => {
+  function clearFind() {
     $('#find-form').reset();
     matchLayer.clearLayers(); lastMatches = []; $('#find-results').innerHTML = ''; status('');
-  });
+  }
+  $('#find-reset').addEventListener('click', clearFind);
 
   function renderResults(out, q) {
     const host = $('#find-results');
@@ -1083,7 +1597,6 @@
       const m = byMuni.get(s.muni) || { n: 0, ac: 0, homes: 0 };
       m.n++; m.ac += s.acres; m.homes += s.homes || 0; byMuni.set(s.muni, m);
     }
-    const muniRows = [...byMuni.entries()].sort((a, b) => b[1].ac - a[1].ac);
     const sortBtn = (k, label) => `<button type="button" data-sort="${k}" aria-pressed="${resultSort === k}">${label}</button>`;
     pager = null; drawPager();   // a new search ends stepping through the old list
     host.innerHTML = `<div class="kpis"><div class="kpi"><b>${num(out.length)}</b><span>Vacant Sites</span></div>`
@@ -1092,12 +1605,9 @@
       + `<div class="kpi"><b>${num(byMuni.size)}</b><span>Municipalities</span></div></div>`
       + `<p class="status"><strong>${num(out.length)} sites</strong> match: ${esc(describeFilter(q))}</p>`
       + `<div class="result-tools"><button type="button" class="primary" id="r-csv">${icon('download')} Export CSV</button><button type="button" id="r-print">${icon('print')} Print Results</button></div>`
-      + (out.length ? `<table class="stats"><caption>${icon('home')} Site Details</caption><thead><tr><th scope="col">Municipality</th><th scope="col" class="n">Sites</th><th scope="col" class="n">Acres</th><th scope="col" class="n">Est. homes</th></tr></thead><tbody>`
-        + muniRows.map(([m, v]) => `<tr><td>${esc(m)}</td><td class="n">${num(v.n)}</td><td class="n">${num(v.ac, 1)}</td><td class="n">${num(v.homes)}</td></tr>`).join('')
-        + '</tbody></table>'
-        + `<div class="list-head"><h3 class="sub" id="r-list-title"></h3><div class="sort" role="group" aria-label="Sort sites">${sortBtn('score', 'Best fit')}${sortBtn('acres', 'Largest')}</div></div>`
+      + (out.length ? `<div class="list-head"><h3 class="sub" id="r-list-title"></h3><div class="sort" role="group" aria-label="Sort sites">${sortBtn('score', 'Best fit')}${sortBtn('acres', 'Largest')}</div></div>`
         + '<ul class="site-list" id="r-list" aria-labelledby="r-list-title"></ul>'
-        + `<p class="note-card">${icon('info')}<span>${esc(scoreNote())}${out.some((s) => s.owner) ? ' Owner type is from the county assessment land-use code; a site counts as public when its interior point is on a public parcel.' : ''}</span></p>`
+        + `<p class="note-card">${icon('info')}<span>Sites are sorted by fit score; Fit Score Method, top right, explains it.${out.some((s) => s.owner) ? ' Owner type is from the county assessment land-use code; a site counts as public when its interior point is on a public parcel.' : ''}</span></p>`
         : '<p class="note">Try fewer criteria or a smaller minimum size.</p>');
     const list = $('#r-list');
     const drawList = () => {
@@ -1245,6 +1755,60 @@
   }
   window.addEventListener('beforeprint', () => map.invalidateSize());
   window.addEventListener('afterprint', () => { document.body.classList.remove('print-summary'); map.invalidateSize(); });
+
+  /* ---------- Legend ----------
+     Bottom left, over the scale bar: only what is drawn on the map and has something in the current view.
+     Multi-class layers get their small swatch here; their full keys stay in the Layers window. */
+  const LEGEND_KEY = 'ahse-legend-open';
+  let legendOpen = (() => { try { const v = localStorage.getItem(LEGEND_KEY); if (v != null) return v === '1'; } catch { /* blocked */ }
+    return !matchMedia('(max-width: 820px)').matches; })();
+  const rectSw = (attrs) => `<svg viewBox="0 0 20 16" aria-hidden="true"><rect x="1.5" y="1.5" width="17" height="13" rx="2" ${attrs}/></svg>`;
+  const LEGEND_EXTRA = [
+    [() => matchLayer, rectSw('fill="#fab223" fill-opacity="0.6" stroke="#03425c" stroke-width="1.6"'), 'Sites found'],
+    [() => highlight, '<svg viewBox="0 0 20 16" aria-hidden="true"><rect x="2" y="2" width="16" height="12" rx="2" fill="none" stroke="#fab223" stroke-width="3"/>'
+      + '<rect x="2" y="2" width="16" height="12" rx="2" fill="#fab223" fill-opacity="0.15" stroke="#03425c" stroke-width="1.2"/></svg>', 'Selected site'],
+    [() => shed, rectSw('fill="#a9dcd6" fill-opacity="0.5" stroke="#03425c" stroke-width="1.4" stroke-dasharray="3 2"'), '½-mile road shed'],
+  ];
+  function inView(lyr, b) {
+    if (lyr instanceof L.LayerGroup) return lyr.getLayers().some((l) => inView(l, b));
+    if (lyr.getLatLng) return b.contains(lyr.getLatLng());
+    if (lyr.getBounds) return b.intersects(lyr.getBounds());
+    return true;
+  }
+  const legendCtl = L.control({ position: 'bottomleft' });
+  legendCtl.onAdd = () => {
+    const el = L.DomUtil.create('div', 'map-legend');
+    el.innerHTML = `<button type="button" class="legend-toggle" aria-expanded="${legendOpen}" aria-controls="legend-list">${icon('chevron-down')}Legend</button>`
+      + `<ul id="legend-list" class="legend-list"${legendOpen ? '' : ' hidden'}></ul>`;
+    L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
+    const btn = el.querySelector('button'), list = el.querySelector('ul');
+    btn.addEventListener('click', () => {
+      legendOpen = !legendOpen;
+      btn.setAttribute('aria-expanded', String(legendOpen)); list.hidden = !legendOpen;
+      try { localStorage.setItem(LEGEND_KEY, legendOpen ? '1' : '0'); } catch { /* blocked */ }
+    });
+    return el;
+  };
+  legendCtl.addTo(map);
+  function drawLegend() {
+    const el = legendCtl.getContainer(), b = map.getBounds(), rows = [];
+    for (const [get, sw, label] of LEGEND_EXTRA) {
+      const g = get();
+      if (map.hasLayer(g) && g.getLayers().length && inView(g, b)) rows.push([sw, label]);
+    }
+    for (const def of LAYERS) {
+      const l = def.layer;
+      if (!l || !map.hasLayer(l)) continue;
+      if (def.kind === 'image' ? !l._img : !inView(l, b)) continue;
+      if (def.legendRows) rows.push(...def.legendRows(l, b)); else rows.push([swatchSvg(def), def.label]);
+    }
+    el.hidden = !rows.length;
+    el.querySelector('ul').innerHTML = rows.map(([sw, t]) => `<li><span class="swatch">${sw}</span>${esc(t)}</li>`).join('');
+  }
+  let legendT = 0;
+  const queueLegend = () => { clearTimeout(legendT); legendT = setTimeout(drawLegend, 150); };   // adding a layer's features fires once per feature
+  map.on('moveend layeradd layerremove', queueLegend);
+  queueLegend();
 
   /* ---------- Start ---------- */
   buildLayerList();
