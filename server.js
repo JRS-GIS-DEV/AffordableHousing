@@ -29,6 +29,8 @@ const STATIC_FILES = new Set([
   '/styles.css',
   '/app.js',
   '/assets/montco-logo.svg',
+  '/assets/icons.svg',
+  '/assets/landscape.svg',
   '/data/acs-tracts.geojson',
 ]);
 

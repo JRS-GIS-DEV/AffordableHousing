@@ -24,38 +24,42 @@
 </header>
 
 <main class="app">
-  <aside class="side brand-panel" aria-label="Map tools">
-    <div class="search">
-      <label for="search-input">Find an address or parcel</label>
-      <input id="search-input" type="search" autocomplete="off" spellcheck="false"
-        placeholder="e.g. 1 Montgomery Plaza or 12-digit parcel ID" aria-describedby="search-hint" aria-controls="search-results">
-      <p id="search-hint" class="hint">Pick a result, or click anywhere on the map, for a site summary.</p>
-      <ul id="search-results" class="search-results" hidden></ul>
+  <aside class="side col brand-panel" aria-label="Find sites">
+    <div class="fgroup search">
+      <label class="fhead" for="search-input"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"/></svg> Find an Address or Parcel</label>
+      <div class="fbody">
+        <input id="search-input" type="search" autocomplete="off" spellcheck="false"
+          placeholder="e.g. 1 Montgomery Plaza or 12-digit parcel ID" aria-describedby="search-hint" aria-controls="search-results">
+        <p id="search-hint" class="hint">Pick a result, or click anywhere on the map, for a site summary.</p>
+        <ul id="search-results" class="search-results" hidden></ul>
+      </div>
     </div>
 
     <div class="tabs" role="tablist" aria-label="Panels">
-      <button type="button" role="tab" id="tab-find" aria-controls="panel-find" aria-selected="true">Find sites</button>
-      <button type="button" role="tab" id="tab-muni" aria-controls="panel-muni" aria-selected="false" tabindex="-1">Municipality</button>
+      <button type="button" role="tab" id="tab-find" aria-controls="panel-find" aria-selected="true">Find Sites</button>
+      <button type="button" role="tab" id="tab-muni" aria-controls="panel-muni" aria-selected="false" tabindex="-1">Municipality Profile</button>
     </div>
 
     <section id="panel-find" class="panel" role="tabpanel" aria-labelledby="tab-find">
       <form id="find-form" novalidate>
-        <p class="hint">Searches the county's 2025 land use map for <strong>vacant</strong> land, then narrows by the criteria below.</p>
-        <div class="field">
-          <label for="f-muni">Municipality</label>
-          <select id="f-muni"><option value="">All municipalities</option></select>
+        <div class="fgroup">
+          <label class="fhead" for="f-muni"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-pin"/></svg> Municipality</label>
+          <div class="fbody"><select id="f-muni"><option value="">All municipalities</option></select></div>
         </div>
-        <div class="field">
-          <label for="f-acres">Minimum size (acres)</label>
-          <input id="f-acres" type="number" min="0" step="0.25" value="1" inputmode="decimal">
+        <div class="fgroup">
+          <label class="fhead" for="f-acres"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-select-area"/></svg> Minimum Site (Acres)</label>
+          <div class="fbody"><input id="f-acres" type="number" min="0" step="0.25" value="1" inputmode="decimal"></div>
         </div>
-        <fieldset class="field">
-          <legend>Zoning category <span class="hint-inline">(none checked = any)</span></legend>
-          <div id="f-zoning" class="checks"></div>
+        <fieldset class="fgroup">
+          <legend class="fhead"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-layers"/></svg> Zoning Category</legend>
+          <div class="fbody">
+            <p class="hint">None checked means any zoning.</p>
+            <div id="f-zoning" class="checks"></div>
+          </div>
         </fieldset>
-        <fieldset class="field">
-          <legend>Must be</legend>
-          <div class="checks">
+        <fieldset class="fgroup">
+          <legend class="fhead"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-home"/></svg> Must Be</legend>
+          <div class="fbody checks">
             <label><input type="checkbox" id="f-oz"> In an Opportunity Zone</label>
             <label><input type="checkbox" id="f-qct"> In a Qualified Census Tract</label>
             <label><input type="checkbox" id="f-dda"> In a Difficult Development Area</label>
@@ -65,26 +69,29 @@
             <label><input type="checkbox" id="f-public"> Publicly owned (government or school)</label>
           </div>
         </fieldset>
-        <div class="field">
-          <label for="f-rail">Distance to a SEPTA rail station</label>
-          <select id="f-rail">
-            <option value="">Any distance</option>
-            <option value="0.5">Within ½ mile</option>
-            <option value="1">Within 1 mile</option>
-            <option value="2">Within 2 miles</option>
-          </select>
+        <div class="fgroup">
+          <label class="fhead" for="f-rail"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-bus"/></svg> Distance to a SEPTA Rail Station</label>
+          <div class="fbody">
+            <select id="f-rail">
+              <option value="">Any distance</option>
+              <option value="0.5">Within ½ mile</option>
+              <option value="1">Within 1 mile</option>
+              <option value="2">Within 2 miles</option>
+            </select>
+          </div>
         </div>
         <div class="actions">
-          <button type="submit" class="primary" id="find-run">Find sites</button>
-          <button type="button" id="find-reset">Clear</button>
+          <button type="submit" class="primary" id="find-run"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"/></svg> Find Sites</button>
+          <button type="button" id="find-reset"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh"/></svg> Clear</button>
         </div>
+        <p class="tip"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-info"/></svg> <span><strong>Tip:</strong> Searches the county's 2025 land use map for <strong>vacant</strong> land, then narrows by the criteria above.</span></p>
       </form>
     </section>
 
     <section id="panel-muni" class="panel" role="tabpanel" aria-labelledby="tab-muni" hidden>
-      <div class="field">
-        <label for="m-muni">Municipality</label>
-        <select id="m-muni"><option value="">Choose a municipality…</option></select>
+      <div class="fgroup">
+        <label class="fhead" for="m-muni"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-pin"/></svg> Municipality</label>
+        <div class="fbody"><select id="m-muni"><option value="">Choose a municipality…</option></select></div>
       </div>
     </section>
 
@@ -92,44 +99,53 @@
       the U.S. Census Bureau and Montgomery County GIS; not for official determinations.</p>
   </aside>
 
-  <div class="map-wrap">
+  <div class="map-wrap col">
     <div id="map" role="region" aria-label="Map"></div>
-    <button type="button" id="layers-btn" class="map-btn" aria-expanded="false" aria-controls="layers-win" aria-label="Map layers" title="Map layers">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-        <path d="M12 3 2 8.5 12 14l10-5.5Z"/><path d="m2 12.5 10 5.5 10-5.5"/><path d="m2 16.5 10 5.5 10-5.5"/></g></svg>
-    </button>
+    <div class="map-tools">
+      <button type="button" id="locate-btn" class="map-btn" aria-label="Zoom to my location" title="Zoom to my location"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-locate"/></svg></button>
+      <button type="button" id="layers-btn" class="map-btn" aria-expanded="false" aria-controls="layers-win" aria-label="Map layers" title="Map layers"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-layers"/></svg></button>
+    </div>
+    <p id="map-msg" class="map-msg" role="status" hidden></p>
+    <div class="north" aria-hidden="true"><span>N</span><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-navigate"/></svg></div>
     <section id="layers-win" class="layers-win brand-panel" hidden aria-labelledby="layers-title">
       <div class="card-head">
-        <h2 id="layers-title">Map layers</h2>
-        <button type="button" id="layers-close" aria-label="Close map layers">×</button>
+        <h2 id="layers-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-layers"/></svg> Map Layers</h2>
+        <button type="button" id="layers-close" class="icon-btn" aria-label="Close map layers"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-close"/></svg></button>
       </div>
       <div id="layer-list"></div>
     </section>
-    <section id="summary" class="card brand-panel" hidden aria-labelledby="summary-title">
-      <div class="card-head">
-        <h2 id="summary-title">Site summary</h2>
-        <div class="card-tools">
-          <button type="button" id="summary-print" title="Print this summary">Print</button>
-          <button type="button" id="summary-close" aria-label="Close site summary">×</button>
-        </div>
-      </div>
-      <div id="summary-body"></div>
-    </section>
   </div>
 
-  <aside id="results" class="results brand-panel" hidden aria-labelledby="results-title">
-    <div class="results-head">
-      <h2 id="results-title">Results</h2>
-      <button type="button" id="results-close" aria-label="Close results">×</button>
+  <section id="summary" class="summary col brand-panel is-empty" aria-labelledby="summary-title">
+    <div class="col-head on-cobalt">
+      <h2 id="summary-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-document"/></svg> Site Summary</h2>
+      <div class="card-tools">
+        <div id="pager" class="pager" role="group" aria-label="Step through found sites" hidden>
+          <button type="button" id="pg-prev" class="icon-btn" aria-label="Previous site"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-left"/></svg></button>
+          <span id="pg-pos" aria-live="polite">1 of 1</span>
+          <button type="button" id="pg-next" class="icon-btn" aria-label="Next site"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-right"/></svg></button>
+        </div>
+        <button type="button" id="summary-close" class="icon-btn" aria-label="Clear site summary" title="Clear"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-close"/></svg></button>
+      </div>
     </div>
-    <div id="results-find" class="results-body">
-      <div id="find-status" class="status" role="status" aria-live="polite"></div>
-      <div id="find-results"></div>
+    <div id="summary-body" class="col-body">
+      <p class="empty-state"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-pin"/></svg><span>Click a parcel on the map, search for an address, or pick a site from <strong>Sites Found</strong> to see its summary here.</span></p>
     </div>
-    <div id="results-muni" class="results-body" hidden>
-      <div id="muni-profile" aria-live="polite"></div>
+  </section>
+
+  <aside id="results" class="results col brand-panel" aria-labelledby="results-title">
+    <div class="col-head">
+      <h2><svg class="ico" aria-hidden="true" focusable="false"><use id="results-icon" href="assets/icons.svg#i-chart"/></svg> <span id="results-title">Sites Found</span></h2>
+    </div>
+    <div id="results-find" class="col-body">
+      <div id="find-status" class="status" role="status" aria-live="polite"></div><div id="find-results"></div><p class="empty-state"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"/></svg><span>Set the filters on the left and press <strong>Find Sites</strong>.</span></p>
+    </div>
+    <div id="results-muni" class="col-body" hidden>
+      <div id="muni-profile" aria-live="polite"></div><p class="empty-state"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-map"/></svg><span>Choose a municipality on the left for its profile.</span></p>
     </div>
   </aside>
+
+  <div class="landscape" aria-hidden="true"></div>
 </main>
 </div>
 

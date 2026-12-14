@@ -89,6 +89,8 @@
   /* ---------- Helpers ---------- */
   const $ = (s) => document.querySelector(s);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  /* Icons come from the traced sprite (assets/icons.svg, built by scripts/trace). */
+  const icon = (name) => `<svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-${name}"/></svg>`;
   const num = (v, d = 0) => (v == null || !Number.isFinite(+v) ? '—' : (+v).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }));
   const usd = (v) => (v == null || !Number.isFinite(+v) ? '—' : '$' + Math.round(+v).toLocaleString('en-US'));
   const acresOf = (f) => turf.area(f) / 4046.8564;
@@ -271,7 +273,7 @@
   /* zoomSnap 0.25 lets the opening view fill the map instead of falling back a whole zoom step. */
   const map = L.map('map', { zoomControl: false, minZoom: 9, maxZoom: 20, zoomSnap: 0.25, preferCanvas: false });
   map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
-  L.control.zoom({ position: 'bottomright' }).addTo(map);
+  L.control.zoom({ position: 'topleft', zoomInText: icon('plus'), zoomOutText: icon('minus') }).addTo(map);
   L.control.scale({ position: 'bottomleft', metric: false }).addTo(map);
   [['context', 405], ['zones', 410], ['flood', 415], ['elig', 420], ['sites', 430], ['matches', 435], ['parcels', 440], ['bounds', 445], ['highlight', 450], ['dots', 455]]
     .forEach(([name, z]) => { map.createPane(name).style.zIndex = z; });
@@ -652,6 +654,23 @@
   $('#layers-close').addEventListener('click', () => setLayersOpen(false, true));
   layersWin.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setLayersOpen(false, true); } });
 
+  /* Locate: the browser's own geolocation (asks permission; works on localhost or HTTPS). Nothing leaves the page. */
+  const mapMsg = $('#map-msg'), here = L.layerGroup().addTo(map);
+  let msgTimer = 0;
+  function mapMessage(text) {
+    clearTimeout(msgTimer);
+    mapMsg.textContent = text; mapMsg.hidden = !text;
+    if (text) msgTimer = setTimeout(() => { mapMsg.hidden = true; }, 6000);
+  }
+  $('#locate-btn').addEventListener('click', () => { mapMessage('Finding your location…'); map.locate({ setView: true, maxZoom: 16 }); });
+  map.on('locationfound', (e) => {
+    here.clearLayers();
+    L.circle(e.latlng, { radius: e.accuracy, color: C.cobalt, weight: 1, fillOpacity: 0.08, interactive: false }).addTo(here);
+    L.circleMarker(e.latlng, { radius: 7, color: '#ffffff', weight: 2, fillColor: C.cobalt, fillOpacity: 1, interactive: false }).addTo(here);
+    mapMessage('');
+  });
+  map.on('locationerror', () => mapMessage('Your location is not available. Check the browser\'s location permission.'));
+
   /* ---------- Site summary ---------- */
   const highlight = L.layerGroup().addTo(map);
   let summarySeq = 0;
@@ -662,7 +681,7 @@
     L.geoJSON(geom, { pane: 'highlight', interactive: false, style: { color: C.cobalt, weight: 2.5, fill: true, fillColor: C.marigold, fillOpacity: 0.15 } }).addTo(highlight);
   }
   function flag(on, yes, no, warn) {
-    return `<li class="flag ${on ? (warn ? 'warn' : 'yes') : 'no'}">${esc(on ? yes : no)}</li>`;
+    return `<li class="flag ${on ? (warn ? 'warn' : 'yes') : 'no'}">${on && warn ? icon('warning') : ''}${esc(on ? yes : no)}</li>`;
   }
   const settled = (r) => (r.status === 'fulfilled' ? r.value : null);
   /* The summary's Access section: data source, label, how to name the nearest one. */
@@ -677,10 +696,33 @@
     ['medical', 'Nearest hospital or doctor', (p) => esc(p.Name || p.CONAME)],
   ];
 
-  async function siteSummary(latlng) {
+  /* The pager steps through the Sites Found list while a summary came from it; a map click or search ends it. */
+  let pager = null;   // { list, i }
+  function drawPager() {
+    $('#pager').hidden = !pager;
+    if (!pager) return;
+    $('#pg-pos').textContent = `${num(pager.i + 1)} of ${num(pager.list.length)}`;
+    $('#pg-prev').disabled = pager.i === 0;
+    $('#pg-next').disabled = pager.i === pager.list.length - 1;
+  }
+  function openSite(list, i) {
+    pager = { list, i };
+    const s = list[i];
+    /* Where the summary floats over the map (mid widths), keep the site clear of it */
+    const floating = matchMedia('(min-width: 821px) and (max-width: 1500px)').matches;
+    map.fitBounds(L.geoJSON(s.f).getBounds().pad(0.4), { maxZoom: 18, paddingBottomRight: [floating ? 360 : 0, 0] });
+    siteSummary(L.latLng(s.xy[1], s.xy[0]), true);
+  }
+  $('#pg-prev').addEventListener('click', () => { if (pager && pager.i > 0) openSite(pager.list, pager.i - 1); });
+  $('#pg-next').addEventListener('click', () => { if (pager && pager.i < pager.list.length - 1) openSite(pager.list, pager.i + 1); });
+  const SUMMARY_EMPTY = $('#summary-body').innerHTML;
+
+  async function siteSummary(latlng, keepPager) {
     const my = ++summarySeq;
     const card = $('#summary'), body = $('#summary-body');
-    card.hidden = false;
+    if (!keepPager) pager = null;
+    drawPager();
+    card.classList.remove('is-empty');
     body.innerHTML = '<p class="loading">Looking up this site…</p>';
     const xy = [latlng.lng, latlng.lat];
     const pt = atPoint(xy[0], xy[1]);
@@ -728,9 +770,10 @@
     const acres = parcel ? (parcel.properties.CALCACREAGE || acresOf(parcel)) : null;
 
     const rows = [
+      ['Site address', esc(address || (parcel ? 'No address point on this parcel' : 'Map location'))],
       ['Parcel ID', parcel ? `${esc(pin || '—')}${parcel.properties.ALTERNATEID ? ' · map ' + esc(parcel.properties.ALTERNATEID) : ''}` : 'No parcel here (street, rail or water)'],
       ['Municipality', esc(muni ? muni.properties.Name : '—')],
-      ['Parcel size', acres != null ? num(acres, 2) + ' acres' : '—'],
+      ['Total area', acres != null ? `${num(acres, 2)} acres <span class="hint-inline">(${num(acres * 43560)} sq ft)</span>` : '—'],
       ['Owner type', owner === undefined ? '—' : owner ? `Public: ${esc(owner)}` : 'Not government-owned'],
       ['Land use (2025)', luR.status === 'fulfilled' ? esc(luLabel || '—') : 'Unavailable'],
       ['Zoning', zonR.status === 'fulfilled' ? (zon ? `${esc(zon.properties.Code)} — ${esc(zon.properties.Name)} <span class="hint-inline">(${esc(zon.properties.Category)})</span>` : 'No zoning mapped') : 'Unavailable'],
@@ -762,15 +805,19 @@
       ['Renters paying 30%+', t.rentBurdenPct == null ? '—' : t.rentBurdenPct + '%'], ['Renters paying 50%+', t.severeBurdenPct == null ? '—' : t.severeBurdenPct + '%']] : [];
     const dl = (rs) => `<dl>${rs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
-    body.innerHTML = `<p><strong>${esc(address || (parcel ? 'No address point on this parcel' : 'Map location'))}</strong></p>`
-      + dl(rows) + `<ul class="flags" aria-label="Site flags">${flags}</ul>`
-      + `<h3>Within ½ mile</h3><ul class="nearby">${nearHtml}</ul>`
-      + `<h3>Access</h3>${dl(access)}`
-      + (t ? `<h3>Census tract ${esc(t.tract)} (ACS 5-year)</h3>${dl(acsRows)}` : '')
-      + '<p class="note">Flags are tested at a point inside the parcel. Distances are straight-line. Confirm zoning and flood status with the municipality and FEMA before any decision.</p>';
+    body.innerHTML = dl(rows) + `<ul class="flags" aria-label="Site flags">${flags}</ul>`
+      + `<h3>${icon('pin')} Within ½ Mile</h3><ul class="nearby">${nearHtml}</ul>`
+      + `<h3>${icon('car')} Access</h3>${dl(access)}`
+      + (t ? `<h3>${icon('bars')} Census Tract ${esc(t.tract)} <span class="hint-inline">(ACS 5-year)</span></h3>${dl(acsRows)}` : '')
+      + '<p class="note-card">' + icon('info') + '<span>Flags are tested at a point inside the parcel. Distances are straight-line. Confirm zoning and flood status with the municipality and FEMA before any decision.</span></p>'
+      + `<div class="result-tools"><button type="button" id="summary-print">${icon('print')} Print Summary</button></div>`;
+    $('#summary-print').addEventListener('click', () => printPage(true));
   }
   map.on('click', (e) => siteSummary(e.latlng));
-  $('#summary-close').addEventListener('click', () => { $('#summary').hidden = true; highlight.clearLayers(); });
+  $('#summary-close').addEventListener('click', () => {
+    summarySeq++; pager = null; drawPager();
+    $('#summary').classList.add('is-empty'); $('#summary-body').innerHTML = SUMMARY_EMPTY; highlight.clearLayers();
+  });
 
   /* ---------- Search: county address points (UPI = parcel TAXPIN) or a 12-digit parcel ID ---------- */
   const sInput = $('#search-input'), sList = $('#search-results');
@@ -819,26 +866,15 @@
     }
   }
 
-  /* ---------- Results panel ----------
-     The right-hand column holds the Find-sites results and the municipality profile, one at a time, following the
-     tabs. Opening or closing it changes the map's width, so Leaflet is told to re-measure. */
-  const RESULT_VIEWS = { find: 'Sites found', muni: 'Municipality profile' };
-  const hasResults = (view) => (view === 'find'
-    ? $('#find-status').innerHTML.trim() !== '' || $('#find-results').innerHTML.trim() !== ''
-    : $('#muni-profile').innerHTML.trim() !== '');
+  /* ---------- Results column ----------
+     The right-hand card holds Sites Found or the municipality profile, following the tabs. It is always there, so the
+     map's width never changes; each view shows an empty-state line (CSS, :empty) until it has content. */
+  const RESULT_VIEWS = { find: ['Sites Found', 'chart'], muni: ['Municipality Profile', 'map'] };
   function showResults(view) {
-    const panel = $('#results'), wasHidden = panel.hidden;
     for (const v of Object.keys(RESULT_VIEWS)) $('#results-' + v).hidden = v !== view;
-    $('#results-title').textContent = RESULT_VIEWS[view];
-    panel.hidden = false;
-    if (wasHidden) map.invalidateSize();
+    $('#results-title').textContent = RESULT_VIEWS[view][0];
+    $('#results-icon').setAttribute('href', 'assets/icons.svg#i-' + RESULT_VIEWS[view][1]);
   }
-  function hideResults() {
-    if ($('#results').hidden) return;
-    $('#results').hidden = true;
-    map.invalidateSize();
-  }
-  $('#results-close').addEventListener('click', hideResults);
 
   /* ---------- Find sites ---------- */
   const matchLayer = L.geoJSON(null, { pane: 'matches', interactive: false,
@@ -991,7 +1027,7 @@
     e.preventDefault();
     const btn = $('#find-run');
     btn.disabled = true;
-    showResults('find');   // before any fitBounds, so the map is already at its narrower width
+    showResults('find');
     try {
       const sites = await prepareSites();
       const q = readFilter();
@@ -1036,7 +1072,6 @@
   $('#find-reset').addEventListener('click', () => {
     $('#find-form').reset();
     matchLayer.clearLayers(); lastMatches = []; $('#find-results').innerHTML = ''; status('');
-    hideResults();
   });
 
   function renderResults(out, q) {
@@ -1050,25 +1085,27 @@
     }
     const muniRows = [...byMuni.entries()].sort((a, b) => b[1].ac - a[1].ac);
     const sortBtn = (k, label) => `<button type="button" data-sort="${k}" aria-pressed="${resultSort === k}">${label}</button>`;
-    host.innerHTML = `<p class="status"><strong>${num(out.length)} sites</strong> match: ${esc(describeFilter(q))}</p>`
-      + `<div class="kpis"><div class="kpi"><b>${num(out.length)}</b><span>vacant sites</span></div>`
-      + `<div class="kpi"><b>${num(total, 1)}</b><span>total acres</span></div>`
-      + `<div class="kpi"><b>${num(homes)}</b><span>estimated homes</span></div>`
-      + `<div class="kpi"><b>${num(byMuni.size)}</b><span>municipalities</span></div></div>`
-      + '<div class="result-tools"><button type="button" id="r-csv">Export CSV</button><button type="button" id="r-print">Print results</button></div>'
-      + (out.length ? `<table class="stats"><caption>By municipality</caption><thead><tr><th scope="col">Municipality</th><th scope="col" class="n">Sites</th><th scope="col" class="n">Acres</th><th scope="col" class="n">Est. homes</th></tr></thead><tbody>`
+    pager = null; drawPager();   // a new search ends stepping through the old list
+    host.innerHTML = `<div class="kpis"><div class="kpi"><b>${num(out.length)}</b><span>Vacant Sites</span></div>`
+      + `<div class="kpi"><b>${num(total, 1)}</b><span>Total Acres</span></div>`
+      + `<div class="kpi"><b>${num(homes)}</b><span>Est. Homes</span></div>`
+      + `<div class="kpi"><b>${num(byMuni.size)}</b><span>Municipalities</span></div></div>`
+      + `<p class="status"><strong>${num(out.length)} sites</strong> match: ${esc(describeFilter(q))}</p>`
+      + `<div class="result-tools"><button type="button" class="primary" id="r-csv">${icon('download')} Export CSV</button><button type="button" id="r-print">${icon('print')} Print Results</button></div>`
+      + (out.length ? `<table class="stats"><caption>${icon('home')} Site Details</caption><thead><tr><th scope="col">Municipality</th><th scope="col" class="n">Sites</th><th scope="col" class="n">Acres</th><th scope="col" class="n">Est. homes</th></tr></thead><tbody>`
         + muniRows.map(([m, v]) => `<tr><td>${esc(m)}</td><td class="n">${num(v.n)}</td><td class="n">${num(v.ac, 1)}</td><td class="n">${num(v.homes)}</td></tr>`).join('')
         + '</tbody></table>'
         + `<div class="list-head"><h3 class="sub" id="r-list-title"></h3><div class="sort" role="group" aria-label="Sort sites">${sortBtn('score', 'Best fit')}${sortBtn('acres', 'Largest')}</div></div>`
         + '<ul class="site-list" id="r-list" aria-labelledby="r-list-title"></ul>'
-        + `<p class="note">${esc(scoreNote())}${out.some((s) => s.owner) ? ' Owner type is from the county assessment land-use code; a site counts as public when its interior point is on a public parcel.' : ''}</p>`
+        + `<p class="note-card">${icon('info')}<span>${esc(scoreNote())}${out.some((s) => s.owner) ? ' Owner type is from the county assessment land-use code; a site counts as public when its interior point is on a public parcel.' : ''}</span></p>`
         : '<p class="note">Try fewer criteria or a smaller minimum size.</p>');
     const list = $('#r-list');
     const drawList = () => {
       const sorted = [...out].sort(resultSort === 'score' ? (a, b) => b.score - a.score || b.acres - a.acres : (a, b) => b.acres - a.acres);
       $('#r-list-title').textContent = `${resultSort === 'score' ? 'Best-fit sites' : 'Largest sites'}${out.length > 100 ? ' (top 100)' : ''}`;
       list.replaceChildren();
-      for (const s of sorted.slice(0, 100)) {
+      const shown = sorted.slice(0, 100);
+      shown.forEach((s, i) => {
         const li = document.createElement('li');
         const b = document.createElement('button');
         b.type = 'button';
@@ -1080,12 +1117,9 @@
         const extra = [s.homes ? '≈' + num(s.homes) + ' homes' : '', s.owner ? 'Public: ' + s.owner : ''].filter(Boolean).join(' · ');
         b.append(score, `${num(s.acres, 2)} ac · ${s.muni}${zone}${extra ? ' · ' + extra : ''}`);
         b.setAttribute('aria-label', `Fit score ${s.score}. ${b.textContent.slice(String(s.score).length)}`);
-        b.addEventListener('click', () => {
-          map.fitBounds(L.geoJSON(s.f).getBounds().pad(0.4), { maxZoom: 18 });
-          siteSummary(L.latLng(s.xy[1], s.xy[0]));
-        });
+        b.addEventListener('click', () => openSite(shown, i));
         li.append(b); list.append(li);
-      }
+      });
     };
     if (list) {
       drawList();
@@ -1122,9 +1156,9 @@
     ['childcare', 'Child care providers'], ['hospitals', 'Hospitals'], ['clinics', "Doctors' offices and clinics"]];
   async function renderProfile(name) {
     const host = $('#muni-profile');
-    if (!name) { host.innerHTML = ''; hideResults(); return; }
+    if (!name) { host.innerHTML = ''; return; }
     host.innerHTML = '<p class="loading">Building the profile…</p>';
-    showResults('muni');   // before the fitBounds below
+    showResults('muni');
     const names = ['munis', 'vacant', 'lihtc', 'home', 'invested', 'brownfields', 'oz', 'qct', 'dda', 'acs', 'sewer', ...PROFILE_ACCESS.map((a) => a[0])];
     const got = await Promise.allSettled(names.map(getData));
     const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
@@ -1170,13 +1204,13 @@
       access: PROFILE_ACCESS.map(([k, label]) => [label, c(pts(k) && pts(k).length)]),
     };
     const table = (cap, rs) => `<table class="stats"><caption>${esc(cap)}</caption><tbody>${rs.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td class="n">${esc(v)}</td></tr>`).join('')}</tbody></table>`;
-    host.innerHTML = `<div class="kpis"><div class="kpi"><b>${vac ? num(vacAc, 0) : '—'}</b><span>vacant acres</span></div>`
-      + `<div class="kpi"><b>${lihtc ? num(sum(lihtc, 'LI_UNITS')) : '—'}</b><span>LIHTC units</span></div>`
-      + `<div class="kpi"><b>${pct(burden)}</b><span>renters cost-burdened</span></div></div>`
+    host.innerHTML = `<div class="kpis"><div class="kpi"><b>${vac ? num(vacAc, 0) : '—'}</b><span>Vacant Acres</span></div>`
+      + `<div class="kpi"><b>${lihtc ? num(sum(lihtc, 'LI_UNITS')) : '—'}</b><span>LIHTC Units</span></div>`
+      + `<div class="kpi"><b>${pct(burden)}</b><span>Renters Cost-Burdened</span></div></div>`
       + table('Land', rows.land) + table('Affordable housing already here', rows.housing) + table('Funding eligibility', rows.elig)
       + table('Housing need (ACS 5-year)', rows.need) + table('Access', rows.access)
-      + '<div class="result-tools"><button type="button" id="m-csv">Export CSV</button><button type="button" id="m-print">Print profile</button></div>'
-      + '<p class="note">Tract figures use tracts whose interior point is in the municipality; the cost-burden share is weighted by renter households.</p>';
+      + `<div class="result-tools"><button type="button" class="primary" id="m-csv">${icon('download')} Export CSV</button><button type="button" id="m-print">${icon('print')} Print Profile</button></div>`
+      + `<p class="note-card">${icon('info')}<span>Tract figures use tracts whose interior point is in the municipality; the cost-burden share is weighted by renter households.</span></p>`;
     $('#m-csv').addEventListener('click', () => downloadCsv(`${name.replace(/[^A-Za-z0-9]+/g, '-')}-profile.csv`,
       [['municipality', 'section', 'measure', 'value'], ...Object.entries(rows).flatMap(([sec, rs]) => rs.map(([k, v]) => [name, sec, k, v]))]));
     $('#m-print').addEventListener('click', () => printPage(false));
@@ -1192,9 +1226,9 @@
       t.tabIndex = on ? 0 : -1;
       document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
     }
-    /* The results panel follows the tab: that tab's results if it has any, else closed. */
+    /* The results column follows the tab. */
     const view = { 'tab-find': 'find', 'tab-muni': 'muni' }[tab.id];
-    if (view) { if (hasResults(view)) showResults(view); else hideResults(); }
+    if (view) showResults(view);
   }
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => selectTab(t));
@@ -1209,7 +1243,6 @@
     document.body.classList.toggle('print-summary', !!summaryOnly);
     window.print();
   }
-  $('#summary-print').addEventListener('click', () => printPage(true));
   window.addEventListener('beforeprint', () => map.invalidateSize());
   window.addEventListener('afterprint', () => { document.body.classList.remove('print-summary'); map.invalidateSize(); });
 

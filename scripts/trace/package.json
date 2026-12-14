@@ -1,0 +1,9 @@
+{
+  "name": "affordable-housing-trace",
+  "private": true,
+  "description": "Dev-only: traces scripts/trace/icon-sheet.png into assets/icons.svg and assets/landscape.svg with potrace. Not part of the app.",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "potrace": "2.1.8"
+  }
+}
