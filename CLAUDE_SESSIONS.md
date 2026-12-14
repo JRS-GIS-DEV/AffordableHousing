@@ -11,7 +11,8 @@ Per-session record, newest first. Written by `/log-session`.
 - Four-card grid: filters with Cobalt header bars, map with locate/layers/zoom stack and north arrow, Site Summary column with a results pager, Sites Found tiles/table/note card, landscape bottom right, banner stripes. Logo untouched; badge stays "Mockup".
 
 **Commits:**
-- none (uncommitted)
+- `dceaac6` feat(ui): Navy & Gold restyle with potrace-traced icons and landscape
+- `9777eea` docs: changelog and session log for the Navy & Gold restyle
 
 **Usage & cost:** Estimated cost $4.16; Total duration (API) 11m 27s; Total duration (wall) 35m 45s; Total code changes 437 lines added, 2 lines removed; claude-haiku-5-5: 1.3k input, 22 output, 0 cache read, 0 cache write ($0.0001); claude-opus-5-5: 2.9k input, 67.9k output, 7.8m cache read, 152.5k cache write ($4.16); Prompt cache 56 requests, 98% of input tokens from cache, no misses. Session 34% used; week 20% used.
 
