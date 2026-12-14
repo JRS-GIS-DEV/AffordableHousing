@@ -141,6 +141,15 @@ button, input, select { font: inherit; }
 
 /* Layer list */
 .layer-group h3 { margin: 0.25rem 0 0.35rem; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--strip-ink); }
+/* Collapsible group header: the whole heading is the button, with a chevron that points down when open */
+.group-toggle { display: flex; align-items: center; gap: 0.4rem; width: 100%; margin: 0; padding: 0.3rem 0.25rem; border: 0; border-radius: 5px;
+  background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; }
+.group-toggle:hover { background: var(--hover); }
+.group-toggle::before { content: ""; flex: none; width: 0.4rem; height: 0.4rem; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: rotate(-45deg); transition: transform 0.15s; }
+.group-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+.group-body[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .group-toggle::before { transition: none; } }
 .layer-row { display: grid; grid-template-columns: auto 1.4rem 1fr; align-items: center; gap: 0.45rem; padding: 0.2rem 0.25rem; border-radius: 5px; }
 .layer-row:hover { background: var(--hover); }
 .layer-row label { font-weight: 500; cursor: pointer; }

@@ -1,8 +1,9 @@
 /* Affordable Housing Site Explorer: a mockup for Montgomery County HHS.
 
-   Everything is read live from public, keyless ArcGIS services (county, HUD,
-   EPA, FEMA) straight from the browser, except the ACS tract table, which
-   scripts/build-acs.js writes to data/ because the Census API needs a key.
+   Everything is read live from public, keyless services (county, HUD, EPA,
+   FEMA, USDA FNS, DVRPC on ArcGIS; PA DHS on data.pa.gov) straight from the
+   browser, except the ACS tract table, which scripts/build-acs.js writes to
+   data/ because the Census API needs a key.
 
    Sections: config, helpers, data, map and layers, layer list, site summary,
    search, find sites, municipality profile, tabs and print. */
@@ -13,6 +14,7 @@
   const COUNTY = 'https://services1.arcgis.com/kOChldNuKsox8qZD/arcgis/rest/services';
   const MCGIS = 'https://gis.montcopa.org/arcgis/rest/services';
   const HUD = 'https://services.arcgis.com/VTyQ9soqVukalItT/arcgis/rest/services';
+  const DVRPC = 'https://arcgis.dvrpc.org/portal/rest/services/transportation';
   const SRC = {
     munis: COUNTY + '/Montgomery_County_Municipal_Boundaries/FeatureServer/0',
     parcels: MCGIS + '/Parcels/Montgomery_County_Parcels/FeatureServer/10',
@@ -31,20 +33,33 @@
     lihtc: HUD + '/LIHTC/FeatureServer/0',
     home: HUD + '/HOME_Program_Activity/FeatureServer/0',
     invested: COUNTY + '/MontCo_Invested_Affordable_Housing/FeatureServer/3',
-    rail: COUNTY + '/SEPTA_Rail_Stations_Montco_2050/FeatureServer/2',
-    bus: COUNTY + '/SEPTA_Bus_Routes/FeatureServer/2',
+    /* Amenities. The county's own grocery (2022), rail (2023) and bus (2023) layers were too old to use. */
+    rail: DVRPC + '/passengerrailstations/FeatureServer/0',
+    bus: DVRPC + '/septa_transitroutes/FeatureServer/0',
+    busStops: DVRPC + '/septa_transitstops/FeatureServer/0',   // one row per stop, route and direction
     schools: COUNTY + '/Montgomery_County_Schools/FeatureServer/0',
-    grocery: COUNTY + '/GroceryStores/FeatureServer/0',
+    snap: 'https://services1.arcgis.com/RLQu0rK7h4kbsBq5/arcgis/rest/services/snap_retailer_location_data/FeatureServer/0',   // USDA FNS
+    wic: COUNTY + '/SNAP_or_WIC_Retailers/FeatureServer/0',   // no live WIC source exists; the county's copy of the state list
+    childcare: 'https://data.pa.gov/resource/ajn5-kaxt.json',   // PA DHS certified providers (Socrata), refreshed monthly
+    childcareMeta: 'https://data.pa.gov/api/views/metadata/v1/ajn5-kaxt',
+    hospitals: COUNTY + '/Montgomery_County_Hospitals/FeatureServer/0',
+    /* A commercial business list (it carries employee counts and sales volume): only name and address are read.
+       Confirm the county's licence allows public display before this app goes public. */
+    clinics: COUNTY + '/Doctors_Clinics/FeatureServer/1',
     acs: 'data/acs-tracts.geojson',
   };
+  const GROCERY_TYPES = ['Supermarket', 'Super Store', 'Grocery Store'];   // USDA store types that count as a grocery
   const VACANT_CODE = 19;               // Land Use 2025 class "Vacant"
   const NEARBY_MI = 0.5;
   const COUNTY_BOUNDS = [[39.977, -75.6966], [40.4471, -75.015]];   // the municipal boundaries' own extent
 
-  /* Fit score for Find sites: points per factor, summing to 100. Distance factors get full points within
-     SCORE_NEAR_MI, none beyond SCORE_FAR_MI, and a straight line between. Placeholder weights for HHS to set. */
-  const SCORE = { rail: 30, grocery: 20, schools: 15, qctDda: 15, sewer: 10, water: 10 };
-  const SCORE_NEAR_MI = 0.5, SCORE_FAR_MI = 2;
+  /* Fit score for Find sites: points per factor, summing to 100. Distance factors are [points, full points within
+     (miles), none beyond (miles)], with a straight line between. Placeholder weights for HHS to set. */
+  const SCORE_DIST = { rail: [15, 0.5, 2], busStops: [10, 0.25, 1], grocery: [15, 0.5, 2], schools: [10, 0.5, 2],
+    childcare: [10, 0.5, 2], medical: [5, 0.5, 2] };
+  const SCORE = { qctDda: 15, sewer: 10, water: 10 };
+  const DIST_LABEL = { rail: 'rail station', busStops: 'bus stop', grocery: 'grocery', schools: 'school',
+    childcare: 'child care', medical: 'hospital or doctor', snap: 'SNAP store' };
   /* Estimated homes = acres x BUILDABLE x homes per acre for the zoning category. Placeholder densities, not read
      from any ordinance; a category not listed is assumed to allow no housing. */
   const DENSITY = { 'Residential': 6, 'Mixed Use': 15 };
@@ -109,6 +124,30 @@
     }
     return { type: 'FeatureCollection', features: feats.filter((f) => f.geometry) };
   }
+  /* Socrata (data.pa.gov) GET. Filters are fixed strings in code, never user input. Rows become GeoJSON points
+     from pointCol; rows without a point are dropped. */
+  async function socrata(url, params, pointCol) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 30000);
+    try {
+      const r = await fetch(url + '?' + new URLSearchParams(params), { signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const rows = await r.json();
+      return { type: 'FeatureCollection', features: rows.filter((p) => p[pointCol] && p[pointCol].coordinates).map((p) => {
+        const geometry = p[pointCol];
+        delete p[pointCol];
+        return { type: 'Feature', geometry, properties: p };
+      }) };
+    } finally { clearTimeout(t); }
+  }
+  /* When a source last changed: ArcGIS layers report it in editingInfo, Socrata in its metadata. Some services
+     (DVRPC's) report nothing, and then no date is shown. */
+  async function asOfDate(src) {
+    const r = await fetch(src === 'childcare' ? SRC.childcareMeta : SRC[src] + '?f=json');
+    const j = await r.json();
+    const ms = src === 'childcare' ? Date.parse(j.dataUpdatedAt) : j.editingInfo && (j.editingInfo.dataLastEditDate || j.editingInfo.lastEditDate);
+    return Number.isFinite(ms) ? new Date(ms).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : null;
+  }
   const atPoint = (lng, lat) => ({ geometry: lng + ',' + lat, geometryType: 'esriGeometryPoint', inSR: '4326', spatialRel: 'esriSpatialRelIntersects' });
 
   /* Bounding-box prefilter, then the exact test. */
@@ -122,10 +161,16 @@
     });
   }
   const within = (fc, xy, miles) => (fc ? fc.features.filter((f) => mi(xy, f.geometry.coordinates) <= miles) : []);
+  /* Ranks by a flat-earth distance (fine at county scale, and fast enough for ~1,000 sites x ~7,000 bus stops),
+     then measures the winner properly. */
+  const KX = Math.cos((40.2 * Math.PI) / 180);
   function nearest(fc, xy) {
     let best = null, d = Infinity;
-    if (fc) for (const f of fc.features) { const k = mi(xy, f.geometry.coordinates); if (k < d) { d = k; best = f; } }
-    return best ? { f: best, d } : null;
+    if (fc) for (const f of fc.features) {
+      const c = f.geometry.coordinates, dx = (c[0] - xy[0]) * KX, dy = c[1] - xy[1], k = dx * dx + dy * dy;
+      if (k < d) { d = k; best = f; }
+    }
+    return best ? { f: best, d: mi(xy, best.geometry.coordinates) } : null;
   }
 
   /* CSV with a spreadsheet-formula guard on text cells (numbers, including negative longitudes, pass as-is). */
@@ -157,10 +202,35 @@
     invested: () => queryAll(SRC.invested, { outFields: 'Project_Name,Address,Number_of_Units,Senior__Multi_family' }),
     brownfields: () => queryAll(SRC.brownfields, { where: "state_code='PA' AND county_name='MONTGOMERY'",
       outFields: 'primary_name,location_address,city_name,pgm_sys_id,facility_url' }),
-    rail: () => queryAll(SRC.rail, { outFields: 'STATION,LINE' }),
-    bus: () => queryAll(SRC.bus, { outFields: 'LineAbbr,LineName', maxAllowableOffset: '0.0004', geometryPrecision: '5' }),
+    /* Amenities that a border site might reach across the county line load for the whole ENV box; the map
+       clips what it draws to the county (def.clip), but distances use everything. */
+    rail: () => queryAll(SRC.rail, { ...ENV, where: "operator='SEPTA'", outFields: 'station,line,type' }),
+    bus: () => queryAll(SRC.bus, { ...ENV, outFields: 'lineabbr,linename', maxAllowableOffset: '0.0004', geometryPrecision: '5' }),
+    busStops: async () => {   // about 12,300 rows (2 MB): merged to one point per stop, listing its routes
+      const fc = await queryAll(SRC.busStops, { ...ENV, outFields: 'stopid,stopname,lineabbr', geometryPrecision: '5' });
+      const stops = new Map();
+      for (const f of fc.features) {
+        const p = f.properties, s = stops.get(p.stopid);
+        if (s) s.routes.add(p.lineabbr);
+        else stops.set(p.stopid, { geometry: f.geometry, name: p.stopname, routes: new Set([p.lineabbr]) });
+      }
+      return { type: 'FeatureCollection', features: [...stops.values()].map((s) => ({ type: 'Feature', geometry: s.geometry,
+        properties: { name: s.name, routes: [...s.routes].filter(Boolean).sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true })).join(', ') } })) };
+    },
     schools: () => queryAll(SRC.schools, { where: "Status='Open'", outFields: 'Name,Type,School_Level,District' }),
-    grocery: () => queryAll(SRC.grocery, { outFields: 'Name' }),
+    snap: () => queryAll(SRC.snap, { ...ENV, where: "State='PA'", outFields: 'Store_Name,Store_Street_Address,City,Store_Type' }),
+    grocery: async () => { const s = await getData('snap'); return { type: 'FeatureCollection', features: s.features.filter((f) => GROCERY_TYPES.includes(f.properties.Store_Type)) }; },
+    wic: () => queryAll(SRC.wic, { where: "SNAP_WIC='WIC'", outFields: 'Store_Name,FullAdress,City' }),
+    /* Never email or phone, though the dataset has both. */
+    childcare: () => socrata(SRC.childcare, { $select: 'facility_name,provider_type,facility_address,facility_city,star_level,capacity,geocoded_column',
+      $where: 'within_box(geocoded_column, 40.48, -75.72, 39.98, -75.0)', $limit: '5000' }, 'geocoded_column'),
+    hospitals: () => queryAll(SRC.hospitals, { outFields: 'Name,Type,Address,City' }),
+    clinics: () => queryAll(SRC.clinics, { outFields: 'CONAME,ADDR,CITY' }),
+    medical: async () => {   // hospitals and doctors together, for "nearest"; either alone will do
+      const [h, c] = await Promise.allSettled([getData('hospitals'), getData('clinics')]);
+      if (h.status === 'rejected' && c.status === 'rejected') throw h.reason;
+      return { type: 'FeatureCollection', features: [h, c].flatMap((r) => (r.status === 'fulfilled' ? r.value.features : [])) };
+    },
     vacant: () => queryAll(SRC.landuse, { where: 'MC_LU=' + VACANT_CODE, outFields: 'OBJECTID,Acres', maxAllowableOffset: '0.00002', geometryPrecision: '6' }),
     sewer: () => queryAll(SRC.sewer, { outFields: 'OBJECTID', maxAllowableOffset: '0.00005', geometryPrecision: '6' }),
     water: () => queryAll(SRC.water, { outFields: 'OBJECTID', maxAllowableOffset: '0.00005', geometryPrecision: '6' }),
@@ -188,6 +258,14 @@
     const m = await getData('munis');
     return { type: 'FeatureCollection', features: fc.features.filter((f) => m.features.some((g) => turf.booleanIntersects(f, g))) };
   }
+  /* For drawing only. Lines are kept when any vertex is in the county: much cheaper than a full intersect test. */
+  async function clipFc(fc) {
+    const type = fc.features.length ? fc.features[0].geometry.type : '';
+    if (type === 'Point') return clipPoints(fc);
+    if (!/LineString$/.test(type)) return clipPolys(fc);
+    const m = await getData('munis');
+    return { type: 'FeatureCollection', features: fc.features.filter((f) => turf.coordAll(f).some((c, i) => i % 4 === 0 && polysAt(m, c).length)) };
+  }
 
   /* ---------- Map ---------- */
   /* zoomSnap 0.25 lets the opening view fill the map instead of falling back a whole zoom step. */
@@ -195,7 +273,7 @@
   map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   L.control.scale({ position: 'bottomleft', metric: false }).addTo(map);
-  [['context', 405], ['zones', 410], ['flood', 415], ['elig', 420], ['sites', 430], ['matches', 435], ['parcels', 440], ['bounds', 445], ['highlight', 450]]
+  [['context', 405], ['zones', 410], ['flood', 415], ['elig', 420], ['sites', 430], ['matches', 435], ['parcels', 440], ['bounds', 445], ['highlight', 450], ['dots', 455]]
     .forEach(([name, z]) => { map.createPane(name).style.zIndex = z; });
 
   /* Basemap: OpenFreeMap's keyless Positron vector style through the maplibre-gl-leaflet bridge, as CrashViewer
@@ -214,21 +292,35 @@
     L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
       { attribution: '&copy; OpenStreetMap &copy; CARTO', subdomains: 'abcd', maxNativeZoom: 19, maxZoom: 20 }).addTo(map);
   }
-  map.attributionControl.addAttribution('HUD, EPA, FEMA, U.S. Census Bureau, Montgomery County');
+  map.attributionControl.addAttribution('HUD, EPA, FEMA, USDA FNS, PA DHS, DVRPC, U.S. Census Bureau, Montgomery County');
 
   /* Point symbols: shape plus colour, so no layer depends on colour alone. */
   function shapeSvg(shape, fill, stroke, s = 14) {
     const h = s / 2;
+    const path = (pts) => `<path d="M${pts.map((p) => p.map((v) => +v.toFixed(2)).join(' ')).join('L')}Z"/>`;
+    const ring = (n, r, inner) => {   // regular polygon, point up; with inner, a star of n points
+      const k = inner ? n * 2 : n;
+      return Array.from({ length: k }, (_, i) => {
+        const a = -Math.PI / 2 + (i * 2 * Math.PI) / k, rr = inner && i % 2 ? inner : r;
+        return [h + rr * Math.cos(a), h + rr * Math.sin(a)];
+      });
+    };
+    const a = 2.4, e = s - 1;   // plus: arm half-width, outer edge
     const el = {
       circle: `<circle cx="${h}" cy="${h}" r="${h - 1.5}"/>`,
       square: `<rect x="1.5" y="1.5" width="${s - 3}" height="${s - 3}" rx="1.5"/>`,
       diamond: `<path d="M${h} 0.8L${s - 0.8} ${h}L${h} ${s - 0.8}L0.8 ${h}Z"/>`,
       triangle: `<path d="M${h} 1L${s - 1} ${s - 1.5}L1 ${s - 1.5}Z"/>`,
+      pentagon: path(ring(5, h - 1)),
+      hexagon: path(ring(6, h - 1)),
+      star: path(ring(5, h - 0.3, (h - 0.3) * 0.45)),
+      plus: path([[h - a, 1], [h + a, 1], [h + a, h - a], [e, h - a], [e, h + a], [h + a, h + a], [h + a, e], [h - a, e], [h - a, h + a], [1, h + a], [1, h - a], [h - a, h - a]]),
     }[shape];
     return `<svg width="${s}" height="${s}" viewBox="0 0 ${s} ${s}" aria-hidden="true" focusable="false"><g fill="${fill}" stroke="${stroke}" stroke-width="1.5">${el}</g></svg>`;
   }
   function swatchSvg(def) {
     if (def.shape) return shapeSvg(def.shape, def.fill, def.stroke || '#fff', 14);
+    if (def.kind === 'dots') return `<svg viewBox="0 0 20 16" aria-hidden="true"><circle cx="10" cy="8" r="4" fill="${def.fill}" stroke="#ffffff" stroke-width="1.2"/></svg>`;
     if (def.kind === 'line') return `<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 12C6 4 12 14 19 5" fill="none" stroke="${def.style.color}" stroke-width="2.5"/></svg>`;
     if (def.id === 'flood') return '<svg viewBox="0 0 20 16" aria-hidden="true"><rect x="1" y="1" width="18" height="14" rx="2" fill="#5fa3d9" fill-opacity="0.6" stroke="#2f6fa6"/></svg>';
     if (def.id === 'acs') return `<svg viewBox="0 0 20 16" aria-hidden="true">${ACS_RAMP.map((c, i) => `<rect x="${1 + i * 3.6}" y="1" width="3.6" height="14" fill="${c}"/>`).join('')}</svg>`;
@@ -254,11 +346,24 @@
       const link = /^https:\/\//i.test(p.facility_url || '') ? `<p><a href="${esc(p.facility_url)}" target="_blank" rel="noopener noreferrer">EPA record</a></p>` : '';
       return `<h4>${esc(p.primary_name || 'Brownfield')}</h4><p>${esc(p.location_address)}, ${esc(p.city_name)}</p><p>EPA ACRES ${esc(p.pgm_sys_id)}</p>${link}`;
     },
-    rail: (p) => `<h4>${esc(p.STATION)}</h4><p>SEPTA ${esc(p.LINE)}</p>`,
+    rail: (p) => `<h4>${esc(p.station)}</h4><p>SEPTA ${esc(p.line)} · ${esc(p.type)}</p>`,
+    busStops: (p) => `<h4>${esc(p.name)}</h4><p>SEPTA stop · routes ${esc(p.routes)}</p>`,
     schools: (p) => `<h4>${esc(p.Name)}</h4><p>${esc(p.Type)} ${esc(p.School_Level)}</p><p>${esc(p.District)}</p>`,
-    grocery: (p) => `<h4>${esc(p.Name)}</h4><p>Grocery store</p>`,
+    grocery: (p) => `<h4>${esc(p.Store_Name)}</h4><p>${esc(p.Store_Street_Address)}, ${esc(p.City)}</p><p>${esc(p.Store_Type)} · accepts SNAP</p>`,
+    snap: (p) => `<h4>${esc(p.Store_Name)}</h4><p>${esc(p.Store_Street_Address)}, ${esc(p.City)}</p><p>${esc(p.Store_Type)} · accepts SNAP</p>`,
+    wic: (p) => `<h4>${esc(p.Store_Name)}</h4><p>${esc(p.FullAdress)}</p><p>Accepts WIC</p>`,
+    /* Family and group child care homes are private houses: no address in their popups. */
+    childcare: (p) => {
+      const home = /home/i.test(p.provider_type || '');
+      const stars = p.star_level && p.star_level !== 'N/A' ? ' · Keystone ' + esc(p.star_level) : '';
+      const cap = p.capacity && p.capacity !== 'N/A' ? `<p>Licensed for ${num(p.capacity)} children</p>` : '';
+      return `<h4>${esc(p.facility_name)}</h4>${home ? '' : `<p>${esc(p.facility_address)}, ${esc(p.facility_city)}</p>`}<p>${esc(p.provider_type)}${stars}</p>${cap}`;
+    },
+    hospitals: (p) => `<h4>${esc(p.Name)}</h4><p>${esc(p.Address)}, ${esc(p.City)}</p><p>${esc(p.Type || 'Hospital')}</p>`,
+    clinics: (p) => `<h4>${esc(p.CONAME)}</h4><p>${esc(p.ADDR)}, ${esc(p.CITY)}</p><p>Doctor's office or clinic</p>`,
   };
-  const TITLE = { lihtc: 'PROJECT', home: 'NAME', invested: 'Project_Name', brownfields: 'primary_name', rail: 'STATION', schools: 'Name', grocery: 'Name' };
+  const TITLE = { lihtc: 'PROJECT', home: 'NAME', invested: 'Project_Name', brownfields: 'primary_name', rail: 'station', schools: 'Name',
+    grocery: 'Store_Name', snap: 'Store_Name', wic: 'Store_Name', childcare: 'facility_name', hospitals: 'Name', clinics: 'CONAME' };
 
   /* ---------- Layers ---------- */
   const LAYERS = [
@@ -288,11 +393,29 @@
     { id: 'invested', group: 'Funding & eligibility', label: 'County-invested affordable housing', data: 'invested', shape: 'square', fill: C.evergreen, on: true,
       count: (fc) => `${fc.features.length} projects · ${num(fc.features.reduce((a, f) => a + (+f.properties.Number_of_Units || 0), 0))} units` },
 
+    /* Amenities. clip: draw only what is in the county. asOf: the source whose last-edit date is shown. */
+    { id: 'rail', group: 'Amenities', label: 'SEPTA rail and Metro stations', data: 'rail', clip: true, shape: 'square', fill: '#ffffff', stroke: C.cobalt,
+      count: (fc) => `${fc.features.length} stations` },
+    { id: 'bus', group: 'Amenities', label: 'SEPTA routes', data: 'bus', clip: true, kind: 'line', pane: 'zones', style: { color: '#4f7f93', weight: 2, opacity: 0.75 },
+      count: (fc) => `${fc.features.length} routes` },
+    { id: 'busStops', group: 'Amenities', label: 'SEPTA bus and trolley stops', data: 'busStops', clip: true, kind: 'dots', minZoom: 14, fill: '#4f7f93',
+      count: (fc) => `${num(fc.features.length)} stops` },
+    { id: 'schools', group: 'Amenities', label: 'Schools', data: 'schools', asOf: 'schools', shape: 'circle', fill: '#ffffff', stroke: C.evergreen,
+      count: (fc) => `${fc.features.length} schools` },
+    { id: 'grocery', group: 'Amenities', label: 'Supermarkets and grocery stores', data: 'grocery', clip: true, asOf: 'snap', shape: 'triangle', fill: C.frost, stroke: C.evergreen,
+      count: (fc) => `${fc.features.length} stores` },
+    { id: 'snap', group: 'Amenities', label: 'Stores accepting SNAP', data: 'snap', clip: true, asOf: 'snap', shape: 'pentagon', fill: '#8fa199', stroke: C.evergreen,
+      count: (fc) => `${fc.features.length} stores` },
+    { id: 'wic', group: 'Amenities', label: 'Stores accepting WIC', data: 'wic', asOf: 'wic', shape: 'star', fill: C.marigold, stroke: C.evergreen,
+      count: (fc) => `${fc.features.length} stores` },
+    { id: 'childcare', group: 'Amenities', label: 'Child care and early learning', data: 'childcare', clip: true, asOf: 'childcare', shape: 'hexagon', fill: C.frost, stroke: C.cobalt,
+      count: (fc) => `${fc.features.length} providers` },
+    { id: 'hospitals', group: 'Amenities', label: 'Hospitals', data: 'hospitals', asOf: 'hospitals', shape: 'plus', fill: C.cobalt, stroke: '#ffffff',
+      count: (fc) => `${fc.features.length} hospitals` },
+    { id: 'clinics', group: 'Amenities', label: "Doctors' offices and clinics", data: 'clinics', asOf: 'clinics', shape: 'plus', fill: '#ffffff', stroke: C.cobalt,
+      count: (fc) => `${fc.features.length} offices` },
+
     { id: 'acs', group: 'Context', label: 'Housing need by census tract (ACS)', data: 'acs', pane: 'context' },
-    { id: 'rail', group: 'Context', label: 'SEPTA rail stations', data: 'rail', shape: 'square', fill: '#ffffff', stroke: C.cobalt },
-    { id: 'bus', group: 'Context', label: 'SEPTA bus routes', data: 'bus', kind: 'line', pane: 'zones', style: { color: '#4f7f93', weight: 2, opacity: 0.75 } },
-    { id: 'schools', group: 'Context', label: 'Schools', data: 'schools', shape: 'circle', fill: '#ffffff', stroke: C.evergreen },
-    { id: 'grocery', group: 'Context', label: 'Grocery stores', data: 'grocery', shape: 'triangle', fill: C.frost, stroke: C.evergreen },
     { id: 'munis', group: 'Context', label: 'Municipal boundaries', data: 'munis', pane: 'bounds', on: true,
       style: { color: C.cobalt, weight: 1.2, opacity: 0.75, fill: false } },
     { id: 'parcels', group: 'Context', label: 'Parcels', kind: 'bbox', minZoom: 16, url: SRC.parcels, outFields: 'TAXPIN', pane: 'parcels', on: true,
@@ -358,6 +481,13 @@
         onEachFeature: (f, lyr) => lyr.bindPopup(POPUPS[def.id](f.properties)),
       });
     }
+    if (def.kind === 'dots') {   // thousands of points: small circles on one canvas, not one DOM marker each
+      const renderer = L.canvas({ pane: 'dots', padding: 0.3 });
+      return L.geoJSON(fc, {
+        pointToLayer: (f, ll) => L.circleMarker(ll, { renderer, pane: 'dots', radius: 3.5, color: '#ffffff', weight: 1, fillColor: def.fill, fillOpacity: 1 }),
+        onEachFeature: (f, lyr) => lyr.bindPopup(POPUPS[def.id](f.properties)),
+      });
+    }
     if (def.id === 'acs') return L.geoJSON(fc, { pane: def.pane, interactive: false, style: acsStyle });
     return L.geoJSON(fc, { pane: def.pane || 'overlayPane', interactive: false, style: def.style });
   }
@@ -395,10 +525,12 @@
           def.layer = new FloodImage();
         } else {
           setMeta(def, 'Loading…');
-          const fc = await getData(def.data);
+          let fc = await getData(def.data);
+          if (def.clip) fc = await clipFc(fc);
           if (def.id === 'acs') { computeBreaks(fc); renderAcsLegend(); }
           def.layer = makeGeoLayer(def, fc);
-          def.countText = def.count ? def.count(fc) : '';
+          const when = def.asOf ? await asOfDate(def.asOf).catch(() => null) : null;
+          def.countText = [def.count ? def.count(fc) : '', when ? 'data as of ' + when : ''].filter(Boolean).join(' · ');
           setMeta(def, '');
         }
         return def.layer;
@@ -411,16 +543,22 @@
     if (def.extraCtl) def.extraCtl.hidden = !def.box.checked;
     try {
       const lyr = await ensureLayer(def);
-      if (def.box.checked) lyr.addTo(map); else map.removeLayer(lyr);
+      if (def.box.checked && !zoomedOut(def)) lyr.addTo(map); else map.removeLayer(lyr);
     } catch (e) {
       console.warn(def.id, e);
       def.box.checked = false;
     }
     updateZoomNotes();
   }
+  /* Point layers with a minZoom are loaded whole but drawn only from that zoom in. */
+  const zoomedOut = (def) => def.kind === 'dots' && map.getZoom() < def.minZoom;
   function updateZoomNotes() {
     for (const def of LAYERS) {
       if (!def.minZoom || !def.box) continue;
+      if (def.kind === 'dots' && def.layer) {
+        const show = def.box.checked && !zoomedOut(def);
+        if (show !== map.hasLayer(def.layer)) { if (show) def.layer.addTo(map); else map.removeLayer(def.layer); }
+      }
       if (def.box.checked && map.getZoom() < def.minZoom) setMeta(def, 'Zoom in closer to see this layer');
       else if (!def.meta.classList.contains('warn')) setMeta(def, '');
     }
@@ -443,16 +581,31 @@
     def.legend.innerHTML = legendList(items).innerHTML;
   }
 
+  /* Groups collapse; the closed ones are remembered in this browser. */
+  const GROUPS_KEY = 'ahse-closed-layer-groups';
+  const closedGroups = new Set((() => { try { return JSON.parse(localStorage.getItem(GROUPS_KEY)) || []; } catch { return []; } })());
   function buildLayerList() {
     const host = $('#layer-list');
     let groupEl = null, groupName = null;
     for (const def of LAYERS) {
       if (def.group !== groupName) {
         groupName = def.group;
-        groupEl = document.createElement('div');
-        groupEl.className = 'layer-group';
-        groupEl.innerHTML = `<h3>${esc(groupName)}</h3>`;
-        host.append(groupEl);
+        const name = groupName, bodyId = 'lg-' + name.replace(/[^A-Za-z]+/g, '-').toLowerCase();
+        const open = !closedGroups.has(name);
+        const wrap = document.createElement('div');
+        wrap.className = 'layer-group';
+        wrap.innerHTML = `<h3><button type="button" class="group-toggle" aria-expanded="${open}" aria-controls="${bodyId}">${esc(name)}</button></h3>`
+          + `<div class="group-body" id="${bodyId}"${open ? '' : ' hidden'}></div>`;
+        const btn = wrap.querySelector('button'), body = wrap.querySelector('.group-body');
+        groupEl = body;
+        btn.addEventListener('click', () => {
+          const nowOpen = btn.getAttribute('aria-expanded') !== 'true';
+          btn.setAttribute('aria-expanded', String(nowOpen));
+          body.hidden = !nowOpen;
+          if (nowOpen) closedGroups.delete(name); else closedGroups.add(name);
+          try { localStorage.setItem(GROUPS_KEY, JSON.stringify([...closedGroups])); } catch { /* storage blocked: fine */ }
+        });
+        host.append(wrap);
       }
       const row = document.createElement('div');
       row.className = 'layer-row';
@@ -512,6 +665,17 @@
     return `<li class="flag ${on ? (warn ? 'warn' : 'yes') : 'no'}">${esc(on ? yes : no)}</li>`;
   }
   const settled = (r) => (r.status === 'fulfilled' ? r.value : null);
+  /* The summary's Access section: data source, label, how to name the nearest one. */
+  const ACCESS = [
+    ['rail', 'Nearest rail station', (p) => `${esc(p.station)} <span class="hint-inline">(${esc(p.line)})</span>`],
+    ['busStops', 'Nearest bus stop', (p) => `${esc(p.name)} <span class="hint-inline">(routes ${esc(p.routes)})</span>`],
+    ['schools', 'Nearest school', (p) => esc(p.Name)],
+    ['grocery', 'Nearest grocery', (p) => esc(p.Store_Name)],
+    ['snap', 'Nearest SNAP store', (p) => esc(p.Store_Name)],
+    ['wic', 'Nearest WIC store', (p) => esc(p.Store_Name)],
+    ['childcare', 'Nearest child care', (p) => esc(p.facility_name)],
+    ['medical', 'Nearest hospital or doctor', (p) => esc(p.Name || p.CONAME)],
+  ];
 
   async function siteSummary(latlng) {
     const my = ++summarySeq;
@@ -542,7 +706,7 @@
       if (a) address = a.features.map((f) => f.properties.Full_Address).filter(Boolean)[0] || null;
       if (asmt && asmt.features && asmt.features.length) owner = ownerType(String(asmt.features[0].attributes.LAND_USE || '').trim());
     }
-    const names = ['munis', 'oz', 'qct', 'dda', 'lihtc', 'home', 'invested', 'brownfields', 'rail', 'schools', 'grocery', 'acs', 'luInfo'];
+    const names = ['munis', 'oz', 'qct', 'dda', 'lihtc', 'home', 'invested', 'brownfields', 'acs', 'luInfo', ...ACCESS.map((a) => a[0])];
     const got = await Promise.allSettled(names.map(getData));
     const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
     if (my !== summarySeq) return;
@@ -588,9 +752,10 @@
       list(nInv, (p) => `County-invested: ${esc(p.Project_Name)} (${num(p.Number_of_Units)} units)`),
       list(nBf, (p) => `Brownfield: ${esc(p.primary_name)}`),
     ].join('') || '<li>None of the mapped affordable housing or brownfields</li>';
-    const access = [['rail', 'Nearest rail station', (p) => `${esc(p.STATION)} <span class="hint-inline">(${esc(p.LINE)})</span>`],
-      ['schools', 'Nearest school', (p) => esc(p.Name)], ['grocery', 'Nearest grocery', (p) => esc(p.Name)]]
-      .map(([k, label, fmt]) => { const n = nearest(D[k], centre); return [label, n ? `${fmt(n.f.properties)} — ${num(n.d, 1)} mi` : '—']; });
+    const access = ACCESS.map(([k, label, fmt]) => {
+      const n = nearest(D[k], centre);
+      return [label, n ? `${fmt(n.f.properties)} — ${num(n.d, n.d < 1 ? 2 : 1)} mi` : (D[k] ? '—' : 'Unavailable')];
+    });
     const t = tract && tract.properties;
     const acsRows = t ? [['Median household income', usd(t.medIncome)], ['Median gross rent', usd(t.medRent)],
       ['Renter households', `${num(t.renterHH)} (${t.renterPct == null ? '—' : t.renterPct + '%'} of homes)`],
@@ -683,16 +848,17 @@
 
   async function prepareSites() {
     if (SITES) return SITES;
-    status('Loading vacant land, zoning, sewer and water areas (about 4 MB, first search only)…');
-    const names = ['vacant', 'munis', 'oz', 'qct', 'dda', 'rail', 'grocery', 'schools', 'sewer', 'water', 'zoning'];
+    status('Loading vacant land, zoning, sewer and water areas, and amenities (about 6 MB, first search only)…');
+    const distKeys = Object.keys(DIST_LABEL);   // every amenity measured; SCORE_DIST says which ones score
+    const names = ['vacant', 'munis', 'oz', 'qct', 'dda', 'sewer', 'water', 'zoning', ...distKeys];
     const got = await Promise.allSettled(names.map(getData));
     const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
     if (!D.vacant || !D.munis) throw new Error('vacant land or municipal boundaries did not load');
     SITES = D.vacant.features.map((f) => {
       const xy = turf.pointOnFeature(f).geometry.coordinates;
       const z = polysAt(D.zoning, xy)[0];
-      const r = nearest(D.rail, xy), g = nearest(D.grocery, xy), sc = nearest(D.schools, xy);
       const m = polysAt(D.munis, xy)[0];
+      const near = Object.fromEntries(distKeys.map((k) => [k, nearest(D[k], xy)]));
       const s = {
         f, xy, id: f.properties.OBJECTID,
         acres: f.properties.Acres != null ? +f.properties.Acres : acresOf(f),
@@ -700,26 +866,31 @@
         oz: polysAt(D.oz, xy).length > 0, qct: polysAt(D.qct, xy).length > 0, dda: polysAt(D.dda, xy).length > 0,
         sewer: D.sewer ? polysAt(D.sewer, xy).length > 0 : null, water: D.water ? polysAt(D.water, xy).length > 0 : null,
         zCat: z ? z.properties.Category : null, zCode: z ? z.properties.Code : null,
-        railMi: r ? r.d : null, railName: r ? r.f.properties.STATION : null,
-        groceryMi: g ? g.d : null, schoolMi: sc ? sc.d : null, flood: undefined, owner: undefined,
+        dist: Object.fromEntries(distKeys.map((k) => [k, near[k] ? near[k].d : null])),
+        railName: near.rail ? near.rail.f.properties.station : null, flood: undefined, owner: undefined,
       };
+      s.railMi = s.dist.rail;
       s.score = fitScore(s);
       s.homes = s.zCat ? Math.floor(s.acres * BUILDABLE * (DENSITY[s.zCat] || 0)) : null;
       return s;
     });
     const missing = names.filter((n) => !D[n]);
-    status(missing.length ? `Ready, but these did not load and their filters are skipped: ${esc(missing.join(', '))}.` : '');
+    status(missing.length ? `Ready, but these did not load, so their filters and score points are skipped: ${esc(missing.join(', '))}.` : '');
     return SITES;
   }
 
-  /* Fit score, 0-100: see SCORE. A factor whose data did not load scores nothing. */
+  /* Fit score, 0-100: see SCORE_DIST and SCORE. A factor whose data did not load scores nothing. */
   function fitScore(s) {
-    const near = (d) => (d == null ? 0 : Math.max(0, Math.min(1, (SCORE_FAR_MI - d) / (SCORE_FAR_MI - SCORE_NEAR_MI))));
-    return Math.round(SCORE.rail * near(s.railMi) + SCORE.grocery * near(s.groceryMi) + SCORE.schools * near(s.schoolMi)
-      + (s.qct || s.dda ? SCORE.qctDda : 0) + (s.sewer ? SCORE.sewer : 0) + (s.water ? SCORE.water : 0));
+    let pts = 0;
+    for (const [k, [p, nearMi, farMi]] of Object.entries(SCORE_DIST)) {
+      const d = s.dist[k];
+      if (d != null) pts += p * Math.max(0, Math.min(1, (farMi - d) / (farMi - nearMi)));
+    }
+    return Math.round(pts + (s.qct || s.dda ? SCORE.qctDda : 0) + (s.sewer ? SCORE.sewer : 0) + (s.water ? SCORE.water : 0));
   }
-  const scoreNote = () => `Fit score (0–100): rail station ${SCORE.rail}, grocery ${SCORE.grocery}, school ${SCORE.schools} `
-    + `(full points within ${SCORE_NEAR_MI} mi, none beyond ${SCORE_FAR_MI} mi), QCT or DDA ${SCORE.qctDda}, public sewer ${SCORE.sewer}, `
+  const scoreNote = () => 'Fit score (0–100): '
+    + Object.entries(SCORE_DIST).map(([k, [p, n, f]]) => `${DIST_LABEL[k]} ${p} (full within ${n} mi, none beyond ${f} mi)`).join(', ')
+    + `, QCT or DDA ${SCORE.qctDda}, public sewer ${SCORE.sewer}, `
     + `public water ${SCORE.water}. Estimated homes: acres × ${BUILDABLE * 100}% buildable × `
     + Object.entries(DENSITY).map(([k, v]) => `${v}/acre ${k}`).join(', ')
     + ', none for other zoning. Weights and densities are placeholder assumptions, not zoning determinations.';
@@ -932,24 +1103,29 @@
       downloadCsv('vacant-sites.csv', [
         ['land_use_id', 'municipality', 'acres', 'fit_score', 'est_homes', 'zoning_category', 'zoning_code', 'owner_type',
           'opportunity_zone', 'qct', 'dda', 'public_sewer', 'public_water', 'in_100yr_floodplain', 'nearest_rail_station', 'rail_miles',
-          'grocery_miles', 'school_miles', 'lat', 'lon'],
+          'bus_stop_miles', 'grocery_miles', 'school_miles', 'childcare_miles', 'medical_miles', 'snap_miles', 'lat', 'lon'],
         ...[...out].sort((a, b) => b.score - a.score).map((s) => [s.id, s.muni, +s.acres.toFixed(2), s.score, s.homes, s.zCat, s.zCode,
           s.owner === undefined ? '' : s.owner || 'Not public', yn(s.oz), yn(s.qct), yn(s.dda), yn(s.sewer), yn(s.water),
-          s.flood === undefined ? '' : yn(s.flood), s.railName, d2(s.railMi), d2(s.groceryMi), d2(s.schoolMi), +s.xy[1].toFixed(6), +s.xy[0].toFixed(6)]),
+          s.flood === undefined ? '' : yn(s.flood), s.railName, d2(s.dist.rail), d2(s.dist.busStops), d2(s.dist.grocery), d2(s.dist.schools),
+          d2(s.dist.childcare), d2(s.dist.medical), d2(s.dist.snap), +s.xy[1].toFixed(6), +s.xy[0].toFixed(6)]),
         [], ['Filter: ' + describeFilter(q)], [scoreNote()],
-        ['Sources: Montgomery County Land Use 2025, Municipal Zoning, Sewer/Water Service Areas, Assessment Data; HUD; FEMA NFHL; SEPTA. Exported ' + new Date().toLocaleDateString('en-US')],
+        ['Sources: Montgomery County Land Use 2025, Municipal Zoning, Sewer/Water Service Areas, Assessment Data, Schools, Hospitals, Doctors and Clinics; '
+          + 'HUD; FEMA NFHL; DVRPC (SEPTA stations, routes and stops); USDA FNS SNAP retailers; PA DHS child care providers. Exported ' + new Date().toLocaleDateString('en-US')],
       ]);
     });
     $('#r-print').addEventListener('click', () => printPage(false));
   }
 
   /* ---------- Municipality profile ---------- */
+  const PROFILE_ACCESS = [['rail', 'SEPTA rail and Metro stations'], ['busStops', 'SEPTA bus and trolley stops'], ['schools', 'Schools'],
+    ['grocery', 'Supermarkets and grocery stores'], ['snap', 'Stores accepting SNAP'], ['wic', 'Stores accepting WIC'],
+    ['childcare', 'Child care providers'], ['hospitals', 'Hospitals'], ['clinics', "Doctors' offices and clinics"]];
   async function renderProfile(name) {
     const host = $('#muni-profile');
     if (!name) { host.innerHTML = ''; hideResults(); return; }
     host.innerHTML = '<p class="loading">Building the profile…</p>';
     showResults('muni');   // before the fitBounds below
-    const names = ['munis', 'vacant', 'lihtc', 'home', 'invested', 'brownfields', 'rail', 'schools', 'grocery', 'oz', 'qct', 'dda', 'acs', 'sewer'];
+    const names = ['munis', 'vacant', 'lihtc', 'home', 'invested', 'brownfields', 'oz', 'qct', 'dda', 'acs', 'sewer', ...PROFILE_ACCESS.map((a) => a[0])];
     const got = await Promise.allSettled(names.map(getData));
     const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
     if ($('#m-muni').value !== name) return;
@@ -991,7 +1167,7 @@
       elig: [['Area in Opportunity Zones', pct(coverage('oz'))], ['Area in QCTs (2026)', pct(coverage('qct'))], ['Area in DDAs (2026)', pct(coverage('dda'))]],
       need: [['Census tracts', String(tracts.length)], ['Renters paying 30%+ of income', pct(burden)],
         ['Median household income', incomes.length ? (incomes.length > 1 ? `${usd(Math.min(...incomes))} – ${usd(Math.max(...incomes))}` : usd(incomes[0])) : '—']],
-      access: [['SEPTA rail stations', c(pts('rail') && pts('rail').length)], ['Schools', c(pts('schools') && pts('schools').length)], ['Grocery stores', c(pts('grocery') && pts('grocery').length)]],
+      access: PROFILE_ACCESS.map(([k, label]) => [label, c(pts(k) && pts(k).length)]),
     };
     const table = (cap, rs) => `<table class="stats"><caption>${esc(cap)}</caption><tbody>${rs.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td class="n">${esc(v)}</td></tr>`).join('')}</tbody></table>`;
     host.innerHTML = `<div class="kpis"><div class="kpi"><b>${vac ? num(vacAc, 0) : '—'}</b><span>vacant acres</span></div>`
@@ -1049,5 +1225,5 @@
     for (const sel of [$('#f-muni'), $('#m-muni')]) for (const n of names) sel.append(new Option(n, n));
   }).catch(() => { status('Municipal boundaries did not load; the municipality lists are empty.'); });
   /* Warm the small point layers the site summary uses, so the first click is quick. */
-  ['oz', 'qct', 'dda', 'lihtc', 'home', 'invested', 'brownfields', 'rail', 'schools', 'grocery', 'acs', 'luInfo'].forEach((n) => getData(n).catch(() => {}));
+  ['oz', 'qct', 'dda', 'lihtc', 'home', 'invested', 'brownfields', 'acs', 'luInfo', ...ACCESS.map((a) => a[0])].forEach((n) => getData(n).catch(() => {}));
 })();
