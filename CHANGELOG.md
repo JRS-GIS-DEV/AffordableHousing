@@ -4,6 +4,20 @@ All notable changes to the Affordable Housing Site Explorer, most recent first.
 
 ## 2026-12-14
 
+- **A new look after the Navy & Gold mockup:** four cards side by side
+  (filters, map, site summary, sites found), with County-coloured icons
+  traced from the mockup's icon sheet and a hillside landscape in the
+  bottom-right corner.
+- **Filters sit under Cobalt header bars**, and the Find Sites and Clear
+  buttons have icons.
+- **The map has a locate-me button**, layers and zoom buttons stacked in
+  the top left, and a north arrow.
+- **Site summary is its own column.** When opened from the results list,
+  ‹ › arrows step through the found sites. On narrower screens it floats
+  over the map.
+- **Sites Found shows its totals as tiles**, with Export CSV and Print
+  buttons, the by-municipality table and a note card. It stays in place
+  with a prompt until you run a search.
 - **New Amenities layers**, all read live: SEPTA rail and Metro stations,
   routes and bus stops (DVRPC); supermarkets and stores accepting SNAP
   (USDA); stores accepting WIC; child care and early learning providers

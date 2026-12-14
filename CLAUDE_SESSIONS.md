@@ -2,6 +2,28 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-14 — Navy & Gold restyle: potrace icons, four-column layout
+
+**Goal:** Restyle the app after Jon's Navy & Gold mockup, with the sheet's icons and landscape traced as vectors.
+
+**Changes:**
+- `scripts/trace/` (Pillow `segment.py` + npm `potrace` `trace.js`) traces the icon sheet into `assets/icons.svg` (53 symbols) and `assets/landscape.svg` (4 brand-colour layers); server allowlist adds both.
+- Four-card grid: filters with Cobalt header bars, map with locate/layers/zoom stack and north arrow, Site Summary column with a results pager, Sites Found tiles/table/note card, landscape bottom right, banner stripes. Logo untouched; badge stays "Mockup".
+
+**Commits:**
+- none (uncommitted)
+
+**Usage & cost:** Estimated cost $4.16; Total duration (API) 11m 27s; Total duration (wall) 35m 45s; Total code changes 437 lines added, 2 lines removed; claude-haiku-5-5: 1.3k input, 22 output, 0 cache read, 0 cache write ($0.0001); claude-opus-5-5: 2.9k input, 67.9k output, 7.8m cache read, 152.5k cache write ($4.16); Prompt cache 56 requests, 98% of input tokens from cache, no misses. Session 34% used; week 20% used.
+
+**Follow-ups:**
+- Jon's visual check at http://localhost:5182/; old 5181 server still runs without the new allowlist.
+- `npm audit`: 5 moderate in potrace's Jimp deps (dev-only, not shipped).
+
+**Derivation:**
+- Tracing: proposed OpenCV/skimage contours (both in arcgispro-py3); Jon overruled — "always use potrace" (saved as memory). Official potrace.exe rejected for the npm port (no binary download on a county machine).
+- Trace values: 4× Lanczos upscale before tracing, threshold 128, turdSize 4·S², optTolerance 0.2; ink = min(R,G,B) so navy and gold both trace. Landscape classes are nearest-colour (white/light/mid/navy/gold), stacked cumulatively back to front, one-pixel opening to drop anti-alias slivers; fills Frost, Cobalt 80% `#35687d`, Cobalt, Marigold.
+- Layout: 1500px breakpoint (below it the summary floats over the map, 22rem, and `openSite` pads fitBounds 360px right); summary print button moved from the head into the body because the head overflowed at 22rem; north arrow is the sheet's navigate icon rotated −30°. Checked by headless Chrome screenshots at 1900 and 1400px via a scratch iframe harness.
+
 ## 2026-12-14 — Live amenity layers, SNAP/WIC stores, child care
 
 **Goal:** Add current amenity layers (transit, food, child care, medical), with SNAP/WIC stores and no employers.
