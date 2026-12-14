@@ -2,6 +2,22 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-14
+
+- **Results open in a panel on the right** of the map instead of below
+  the filters, so the left panel no longer scrolls. It follows the Find
+  sites and Municipality tabs and closes with ×.
+- **The layer list is a window** opened from a layers button on the map.
+- **The map opens fitted to the county.**
+- **Find sites ranks sites by fit:** each site gets a 0–100 score from
+  distance to rail, grocery and schools, QCT/DDA status, and public sewer
+  and water. A switch sorts the list by best fit or by size.
+- **Estimated homes** for each site, in totals and in the CSV, from acres
+  and an assumed density for its zoning. The densities are placeholders
+  for HHS to set.
+- **Publicly owned filter:** limit results to government and school land
+  from the county assessment roll. The site summary shows the owner type.
+
 ## 2026-12-11
 
 First version: a mockup for HHS to react to, running locally.
