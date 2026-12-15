@@ -1,7 +1,7 @@
 'use strict';
 
 /* Traces the bitmaps segment.py cut from icon-sheet.png with potrace, and writes
-     assets/icons.svg      one <symbol id="i-NAME"> per icon, drawn in currentColor
+     assets/icons.svg      one <symbol id="i-NAME"> per icon, drawn in currentColor, then one per image in extra/
      assets/landscape.svg  the hills, trees, steeple and stripes, one filled path per colour layer
 
      cd scripts/trace && npm install
@@ -44,6 +44,20 @@ function trace(file) {
 // Potrace works in upscaled pixels; divide back to sheet pixels and keep one decimal, which is ample at icon sizes.
 const shrink = (d) => d.replace(/-?\d+(\.\d+)?/g, (n) => String(Math.round((+n / S) * 10) / 10));
 
+/* Extras: icons supplied one per image (extra/NAME.jpg or .png, dark on a light ground) rather than cut from the sheet.
+   Each is traced at full size, then moved into a square box around its own bounds with EXTRA_PAD each side and scaled
+   to EXTRA_BOX units. Potrace writes absolute commands, so the numbers alternate x, y. */
+const EXTRA = path.join(__dirname, 'extra');
+const EXTRA_BOX = 120, EXTRA_PAD = 0.06;
+function fitBox(d) {
+  const n = d.match(/-?\d+(\.\d+)?/g).map(Number);
+  const xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2 === 1);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), side = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0);
+  const k = EXTRA_BOX * (1 - 2 * EXTRA_PAD) / side, ox = (EXTRA_BOX - (Math.max(...xs) - x0) * k) / 2, oy = (EXTRA_BOX - (Math.max(...ys) - y0) * k) / 2;
+  let i = 0;
+  return d.replace(/-?\d+(\.\d+)?/g, (s) => String(Math.round(((i++ % 2 === 0) ? (+s - x0) * k + ox : (+s - y0) * k + oy) * 10) / 10));
+}
+
 async function main() {
   const symbols = [];
   for (const icon of manifest.icons) {
@@ -51,8 +65,13 @@ async function main() {
     const v = icon.size / S;
     symbols.push(`<symbol id="i-${icon.name}" viewBox="0 0 ${v} ${v}"><path fill="currentColor" fill-rule="evenodd" d="${d}"/></symbol>`);
   }
+  const extras = fs.existsSync(EXTRA) ? fs.readdirSync(EXTRA).filter((f) => /\.(jpe?g|png)$/i.test(f)).sort() : [];
+  for (const f of extras) {
+    const d = fitBox(await trace(path.join(EXTRA, f)));
+    symbols.push(`<symbol id="i-${f.replace(/\.\w+$/, '')}" viewBox="0 0 ${EXTRA_BOX} ${EXTRA_BOX}"><path fill="currentColor" fill-rule="evenodd" d="${d}"/></symbol>`);
+  }
   fs.writeFileSync(path.join(ASSETS, 'icons.svg'),
-    '<svg xmlns="http://www.w3.org/2000/svg">\n<!-- Traced with potrace from scripts/trace/icon-sheet.png by scripts/trace/trace.js. Do not edit by hand. -->\n'
+    '<svg xmlns="http://www.w3.org/2000/svg">\n<!-- Traced with potrace from scripts/trace/icon-sheet.png and scripts/trace/extra/ by scripts/trace/trace.js. Do not edit by hand. -->\n'
     + symbols.join('\n') + '\n</svg>\n');
 
   const L = manifest.landscape;

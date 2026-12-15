@@ -128,7 +128,7 @@
       <button type="button" id="imagery-btn" class="map-btn" aria-pressed="false" aria-label="Aerial imagery" title="Aerial imagery"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-map"/></svg></button>
       <button type="button" id="layers-btn" class="map-btn" aria-expanded="false" aria-controls="layers-win" aria-label="Map layers" title="Map layers"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-layers"/></svg></button>
     </div>
-    <div class="north" aria-hidden="true"><span>N</span><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-navigate"/></svg></div>
+    <div class="north" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path class="lit" d="M12 1.5 19.5 22 12 17.2Z"/><path d="M12 1.5 4.5 22 12 17.2Z"/></svg></div>
     <section id="layers-win" class="layers-win brand-panel" hidden aria-labelledby="layers-title">
       <div class="card-head">
         <h2 id="layers-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-layers"/></svg> Map Layers</h2>
@@ -159,7 +159,7 @@
 
 <dialog id="method-win" class="method-win brand-panel" aria-labelledby="method-title">
   <div class="card-head">
-    <h2 id="method-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chart"/></svg> Fit Score Methodology</h2>
+    <h2 id="method-title"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chart"/></svg> Fit Score Methodology <span id="method-count" class="ds-badge"></span></h2>
     <button type="button" id="method-close" class="icon-btn" aria-label="Close fit score methodology"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-close"/></svg></button>
   </div>
   <div id="method-body"></div>
@@ -171,58 +171,68 @@
     <button type="button" id="help-close" class="icon-btn" aria-label="Close how to use"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-close"/></svg></button>
   </div>
   <div class="help-body">
-    <p>The Affordable Housing Site Explorer helps you find vacant land in Montgomery County that could suit affordable
-      housing, and see what is around any site. There are three ways in.</p>
+    <p class="ds-banner"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-info"/></svg><span>The Affordable Housing Site Explorer helps you find vacant land in Montgomery County that could suit affordable
+      housing, and see what is around any site. There are three ways in.</span></p>
 
-    <h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"/></svg> Look up one site</h3>
-    <ol>
-      <li>Type an address or a 12-digit parcel ID in <strong>Find an Address or Parcel</strong> and pick a result,
-        or click anywhere on the map.</li>
-      <li>The <strong>Site Summary</strong> opens with the parcel's address, size, owner type, land use, zoning and
-        flood zone. Chips below them mark what applies, such as an Opportunity Zone or the 100-year floodplain.</li>
-      <li><strong>Access</strong> counts the rail stations, bus stops, schools, stores, child care and doctors within
-        ½ mile by road. Click a row to make those places blink on the map.</li>
-      <li><strong>Census Tract</strong> gives the tract's income, rent and how many renters are cost-burdened.</li>
-      <li><strong>Within ½ Mile</strong> lists affordable housing (LIHTC, HOME, County-invested) and brownfields
-        nearby. Open a group to make its places blink on the map, or press a place's pin to go to it. The dashed
-        outline on the map is the area reachable within ½ mile by road.</li>
-      <li><strong>Print Summary</strong>, at the bottom, prints the summary.</li>
-    </ol>
+    <section class="ds-group">
+      <div class="ds-group-head"><h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"/></svg> Look up one site</h3></div>
+      <div class="help-card"><ol>
+        <li>Type an address or a 12-digit parcel ID in <strong>Find an Address or Parcel</strong> and pick a result,
+          or click anywhere on the map.</li>
+        <li>The <strong>Site Summary</strong> opens with the parcel's address, size, owner type, land use, zoning and
+          flood zone. Chips below them mark what applies, such as an Opportunity Zone or the 100-year floodplain.</li>
+        <li><strong>Access</strong> counts the rail stations, bus stops, schools, stores, child care and doctors within
+          ½ mile by road. Click a row to make those places blink on the map.</li>
+        <li><strong>Census Tract</strong> gives the tract's income, rent and how many renters are cost-burdened.</li>
+        <li><strong>Within ½ Mile</strong> lists affordable housing (LIHTC, HOME, County-invested) and brownfields
+          nearby. Open a group to make its places blink on the map, or press a place's pin to go to it. The dashed
+          outline on the map is the area reachable within ½ mile by road.</li>
+        <li><strong>Print Summary</strong>, at the bottom, prints the summary.</li>
+      </ol></div>
+    </section>
 
-    <h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chart"/></svg> Find sites that fit</h3>
-    <ol>
-      <li>On the <strong>Find Sites</strong> tab, set the municipality, minimum size, zoning and the things a site
-        must be, such as in a public sewer area or near a rail station. Leave a filter blank to skip it.</li>
-      <li>Press <strong>Find Sites</strong>. The matches are outlined on the map and listed in
-        <strong>Sites Found</strong> with their count and total acres.</li>
-      <li>Sort the list by <strong>Best fit</strong> (fit score) or <strong>Largest</strong>. <strong>Fit Score
-        Method</strong>, top right, explains the score.</li>
-      <li>Click a site to open its summary. Use the arrows by the title (&ldquo;5 of 100&rdquo;) to step through the
-        list. The list folds to a strip at the right; click the strip to open it again.</li>
-      <li><strong>Back to Filters</strong> returns to the filters and keeps your results; <strong>Start
-        Over</strong> clears everything.</li>
-      <li><strong>Export CSV</strong> saves the matches as a spreadsheet; <strong>Print Results</strong> prints
-        the list.</li>
-    </ol>
+    <section class="ds-group">
+      <div class="ds-group-head"><h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chart"/></svg> Find sites that fit</h3></div>
+      <div class="help-card"><ol>
+        <li>On the <strong>Find Sites</strong> tab, set the municipality, minimum size, zoning and the things a site
+          must be, such as in a public sewer area or near a rail station. Leave a filter blank to skip it.</li>
+        <li>Press <strong>Find Sites</strong>. The matches are outlined on the map and listed in
+          <strong>Sites Found</strong> with their count and total acres.</li>
+        <li>Sort the list by <strong>Best fit</strong> (fit score) or <strong>Largest</strong>. <strong>Fit Score
+          Method</strong>, top right, explains the score.</li>
+        <li>Click a site to open its summary. Use the arrows by the title (&ldquo;5 of 100&rdquo;) to step through the
+          list. The list folds to a strip at the right; click the strip to open it again.</li>
+        <li><strong>Back to Filters</strong> returns to the filters and keeps your results; <strong>Start
+          Over</strong> clears everything.</li>
+        <li><strong>Export CSV</strong> saves the matches as a spreadsheet; <strong>Print Results</strong> prints
+          the list.</li>
+      </ol></div>
+    </section>
 
-    <h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-pin"/></svg> Profile a municipality</h3>
-    <p>On the <strong>Municipality Profile</strong> tab, choose a municipality to see its vacant land, affordable
-      housing, eligibility areas, services and census figures in the right-hand panel.</p>
+    <section class="ds-group">
+      <div class="ds-group-head"><h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-pin"/></svg> Profile a municipality</h3></div>
+      <div class="help-card"><p>On the <strong>Municipality Profile</strong> tab, choose a municipality to see its vacant land, affordable
+        housing, eligibility areas, services and census figures in the right-hand panel.</p></div>
+    </section>
 
-    <h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-layers"/></svg> Work with the map</h3>
-    <ul>
-      <li>The <strong>layers</strong> button, top right of the map, turns layers on and off and shows their legends.</li>
-      <li>The <strong>aerial imagery</strong> button beside it switches to an aerial photo.</li>
-      <li>Click any point on the map, such as a station or a LIHTC property, for its details.</li>
-    </ul>
+    <section class="ds-group">
+      <div class="ds-group-head"><h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-layers"/></svg> Work with the map</h3></div>
+      <div class="help-card"><ul>
+        <li>The <strong>layers</strong> button, top right of the map, turns layers on and off and shows their legends.</li>
+        <li>The <strong>aerial imagery</strong> button beside it switches to an aerial photo.</li>
+        <li>Click any point on the map, such as a station or a LIHTC property, for its details.</li>
+      </ul></div>
+    </section>
 
-    <h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-info"/></svg> Good to know</h3>
-    <ul>
-      <li>Data is read live from county, state and federal sources; <strong>Data Sources</strong> lists them all.
-        A section that says &ldquo;Unavailable&rdquo; means its source did not respond; try again shortly.</li>
-      <li>This is a mockup for planning conversations, not for official determinations. Confirm zoning and flood
-        status with the municipality and FEMA.</li>
-    </ul>
+    <section class="ds-group">
+      <div class="ds-group-head"><h3><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-info"/></svg> Good to know</h3></div>
+      <div class="help-card"><ul>
+        <li>Data is read live from county, state and federal sources; <strong>Data Sources</strong> lists them all.
+          A section that says &ldquo;Unavailable&rdquo; means its source did not respond; try again shortly.</li>
+        <li>This is a mockup for planning conversations, not for official determinations. Confirm zoning and flood
+          status with the municipality and FEMA.</li>
+      </ul></div>
+    </section>
   </div>
 </dialog>
 

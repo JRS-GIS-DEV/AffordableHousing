@@ -549,19 +549,17 @@
   document.querySelector('.map-wrap').append(popupDock);   // beside #map, not in a pane
   L.Popup.include({ getPane: () => popupDock, _updatePosition() {}, _animateZoom() {}, _adjustPan() {} });
   L.Popup.mergeOptions({ maxWidth: 380, minWidth: 220 });   // Leaflet caps content at 300px; the dock's CSS max-width still wins on small maps
-  /* Every popup ends with a Google Street View link at its point (the clicked spot, for a line). Keyless Maps URL;
-     Leaflet rewrites the content on each open, so the link is added once per opening. Brownfields build their own,
-     at the right of the EPA record line (POPUPS.brownfields), so a popup that has one is left alone. */
+  /* Every popup's footer ends with a Google Street View link at its point (the clicked spot, for a line). Keyless Maps
+     URL; Leaflet rewrites the content on each open, so the link is added once per opening. */
   map.on('popupopen', (e) => {
-    const ll = e.popup.getLatLng(), box = e.popup.getElement() && e.popup.getElement().querySelector('.leaflet-popup-content');
-    if (!ll || !box || box.querySelector('.sv-link')) return;
-    const p = document.createElement('p'), a = document.createElement('a');
-    p.className = 'sv-row';
+    const ll = e.popup.getLatLng(), foot = e.popup.getElement() && e.popup.getElement().querySelector('.pop-foot');
+    if (!ll || !foot || foot.querySelector('.sv-link')) return;
+    const a = document.createElement('a');
     a.className = 'sv-link';
     a.href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}`;
     a.target = '_blank'; a.rel = 'noopener noreferrer';
-    a.textContent = 'Google Street View';
-    p.append(a); box.append(p);
+    a.innerHTML = icon('globe') + '<span>Google Street View</span>';
+    foot.append(a);
   });
   map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
   L.control.zoom({ position: 'topleft', zoomInText: icon('plus'), zoomOutText: icon('minus') }).addTo(map);
@@ -670,39 +668,45 @@
     return storeRows(Object.keys(STORE_KINDS).filter((k) => kinds.has(k)), wic);
   }
 
-  /* Popups: every value from a service is escaped. */
+  /* Popups: a Cobalt band with the layer's traced icon (assets/dataset-icons.svg) and the name; the address by a pin;
+     detail lines in muted ink; a footer of links. Google Street View joins every footer on opening (the popupopen hook).
+     Entries hand popHtml plain text, and popHtml escapes all of it. */
+  const POP_ICON = { stores: 'snap' };   // a layer whose icon has another key in dataset-icons.svg
+  const place = (...parts) => parts.map(addr).filter((s) => s && String(s).trim()).join(', ');
+  function popHtml(k, { title, address, lines = [], links = [] }) {
+    const body = (address ? `<p class="pop-addr">${icon('pin')}${esc(address)}</p>` : '')
+      + lines.filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('');
+    return `<div class="pop-head"><svg class="pop-ico" aria-hidden="true" focusable="false"><use href="assets/dataset-icons.svg#d-${POP_ICON[k] || k}"/></svg>`
+      + `<h4>${esc(title)}</h4></div><div class="pop-body${address ? ' has-addr' : ''}">${body}</div><div class="pop-foot">${links.join('')}</div>`;
+  }
+  const popLink = (url, ico, text) => (/^https:\/\//i.test(url || '')
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${icon(ico)}<span>${esc(text)}</span></a>` : '');
   const POPUPS = {
-    lihtc: (p) => `<h4>${esc(p.PROJECT || 'LIHTC property')}</h4><p>${esc(addr(p.PROJ_ADD))}, ${esc(addr(p.PROJ_CTY))}</p>`
-      + `<p>${num(p.LI_UNITS)} low-income of ${num(p.N_UNITS)} units</p><p>Placed in service ${esc(p.YR_PIS || '—')}</p>`,
-    home: (p) => `<h4>${esc(p.NAME || 'HOME-funded project')}</h4><p>${esc(addr(p.ADDRESS))}, ${esc(addr(p.CITY))}</p>`
-      + `<p>${num(p.TOTAL_HOME_UNITS)} HOME units of ${num(p.TOTAL_UNITS)} · ${usd(p.TOTAL_HOME_FUND)} HOME${p.activities > 1 ? ` over ${p.activities} activities` : ''}</p><p>Grantee: ${esc(p.GRANTEE)}</p>`,
-    invested: (p) => `<h4>${esc(p.Project_Name || 'County-invested project')}</h4><p>${esc(addr(p.Address))}</p>`
-      + `<p>${num(p.Number_of_Units)} units · ${esc(p.Senior__Multi_family || '')}</p>`,
-    /* Bottom line: EPA record at the left, Google Street View (keyless Maps URL) at the right. */
-    brownfields: (p, f) => {
-      const epa = /^https:\/\//i.test(p.facility_url || '') ? `<a href="${esc(p.facility_url)}" target="_blank" rel="noopener noreferrer">EPA record</a>` : '';
-      const [lng, lat] = (f && f.geometry && f.geometry.coordinates) || [];
-      const sv = Number.isFinite(lat) && Number.isFinite(lng)
-        ? `<a class="sv-link" href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}" target="_blank" rel="noopener noreferrer">Google Street View</a>` : '';
-      const links = epa || sv ? `<p class="pop-links">${epa}${sv}</p>` : '';
-      return `<h4>${esc(p.primary_name || 'Brownfield')}</h4><p>${esc(addr(p.location_address))}, ${esc(addr(p.city_name))}</p><p>EPA ACRES ${esc(p.pgm_sys_id)}</p>${links}`;
-    },
-    rail: (p) => `<h4>${esc(p.station)}</h4><p>SEPTA ${esc(p.line)} · ${esc(p.type)}</p>`,
-    railLines: (p) => `<h4>${esc(p.line_name)}</h4><p>SEPTA ${esc(p.type)}</p>`,
-    busStops: (p) => `<h4>${esc(p.name)}</h4><p>SEPTA stop · routes ${esc(p.routes)}</p>`,
-    schools: (p) => `<h4>${esc(p.Name)}</h4><p>${esc(p.Type)} ${esc(p.School_Level)}</p><p>${esc(p.District)}</p>`,
+    lihtc: (p) => popHtml('lihtc', { title: p.PROJECT || 'LIHTC property', address: place(p.PROJ_ADD, p.PROJ_CTY),
+      lines: [`${num(p.LI_UNITS)} low-income of ${num(p.N_UNITS)} units`, `Placed in service ${p.YR_PIS || '—'}`] }),
+    home: (p) => popHtml('home', { title: p.NAME || 'HOME-funded project', address: place(p.ADDRESS, p.CITY),
+      lines: [`${num(p.TOTAL_HOME_UNITS)} HOME units of ${num(p.TOTAL_UNITS)} · ${usd(p.TOTAL_HOME_FUND)} HOME${p.activities > 1 ? ` over ${p.activities} activities` : ''}`,
+        `Grantee: ${p.GRANTEE || '—'}`] }),
+    invested: (p) => popHtml('invested', { title: p.Project_Name || 'County-invested project', address: place(p.Address),
+      lines: [`${num(p.Number_of_Units)} units${p.Senior__Multi_family ? ' · ' + p.Senior__Multi_family : ''}`] }),
+    brownfields: (p) => popHtml('brownfields', { title: p.primary_name || 'Brownfield', address: place(p.location_address, p.city_name),
+      lines: [`EPA ACRES ${p.pgm_sys_id}`], links: [popLink(p.facility_url, 'report', 'EPA Report')] }),
+    rail: (p) => popHtml('rail', { title: p.station, lines: [`SEPTA ${p.line} · ${p.type}`] }),
+    railLines: (p) => popHtml('railLines', { title: p.line_name, lines: [`SEPTA ${p.type}`] }),
+    busStops: (p) => popHtml('busStops', { title: p.name, lines: [`SEPTA stop · routes ${p.routes}`] }),
+    schools: (p) => popHtml('schools', { title: p.Name, lines: [[p.Type, p.School_Level].filter(Boolean).join(' '), p.District] }),
     /* A store with no USDA type came from the WIC list alone: it isn't known to take SNAP. */
-    stores: (p) => `<h4>${esc(p.Store_Name)}</h4><p>${esc(addr([p.Store_Street_Address, p.City].filter(Boolean).join(', ')))}</p>`
-      + `<p>${p.Store_Type ? `${esc(p.Store_Type)} · accepts SNAP${p.wic ? ' and WIC' : ''}` : 'Accepts WIC'}</p>`,
+    stores: (p) => popHtml('stores', { title: p.Store_Name, address: place(p.Store_Street_Address, p.City),
+      lines: [p.Store_Type ? `${p.Store_Type} · accepts SNAP${p.wic ? ' and WIC' : ''}` : 'Accepts WIC'] }),
     /* Family and group child care homes are private houses: no address in their popups. */
     childcare: (p) => {
       const home = /home/i.test(p.provider_type || '');
-      const stars = p.star_level && p.star_level !== 'N/A' ? ' · Keystone ' + esc(p.star_level) : '';
-      const cap = p.capacity && p.capacity !== 'N/A' ? `<p>Licensed for ${num(p.capacity)} children</p>` : '';
-      return `<h4>${esc(p.facility_name)}</h4>${home ? '' : `<p>${esc(addr(p.facility_address))}, ${esc(addr(p.facility_city))}</p>`}<p>${esc(p.provider_type)}${stars}</p>${cap}`;
+      const stars = p.star_level && p.star_level !== 'N/A' ? ' · Keystone ' + p.star_level : '';
+      return popHtml('childcare', { title: p.facility_name, address: home ? '' : place(p.facility_address, p.facility_city),
+        lines: [`${p.provider_type || ''}${stars}`, p.capacity && p.capacity !== 'N/A' ? `Licensed for ${num(p.capacity)} children` : ''] });
     },
-    hospitals: (p) => `<h4>${esc(p.Name)}</h4><p>${esc(addr(p.Address))}, ${esc(addr(p.City))}</p><p>${esc(p.Type || 'Hospital')}</p>`,
-    clinics: (p) => `<h4>${esc(p.CONAME)}</h4><p>${esc(addr(p.ADDR))}, ${esc(addr(p.CITY))}</p><p>Doctor's office or clinic</p>`,
+    hospitals: (p) => popHtml('hospitals', { title: p.Name, address: place(p.Address, p.City), lines: [p.Type || 'Hospital'] }),
+    clinics: (p) => popHtml('clinics', { title: p.CONAME, address: place(p.ADDR, p.CITY), lines: ["Doctor's office or clinic"] }),
   };
   const TITLE = { lihtc: 'PROJECT', home: 'NAME', invested: 'Project_Name', brownfields: 'primary_name', rail: 'station', schools: 'Name',
     stores: 'Store_Name', childcare: 'facility_name', hospitals: 'Name', clinics: 'CONAME' };
@@ -835,7 +839,7 @@
           return L.marker(ll, { icon: iconOf(sym), title: String(f.properties[TITLE[def.id]] || def.label), alt: sym.alt || def.label,
             riseOnHover: true, zIndexOffset: sym.ring ? 100 : 0 });   // ringed stores sit over their neighbours
         },
-        onEachFeature: (f, lyr) => lyr.bindPopup(POPUPS[def.id](f.properties, f)),   // the feature too: brownfields' Street View link needs its point
+        onEachFeature: (f, lyr) => lyr.bindPopup(POPUPS[def.id](f.properties)),
       });
     }
     if (def.kind === 'dots') {   // thousands of points: small circles on one canvas, not one DOM marker each
@@ -1104,7 +1108,7 @@
       shedPts[k] = fs.map(([f]) => {
         const [lng, lat] = f.geometry.coordinates;
         return L.marker([lat, lng], { icon: ic, title: String(f.properties[TITLE[k]] || def.label), alt: def.label, zIndexOffset: 500 })
-          .bindPopup(POPUPS[k](f.properties, f)).addTo(shed);   // the feature too: brownfields' Street View link needs its point
+          .bindPopup(POPUPS[k](f.properties)).addTo(shed);
       });
     }
   }
@@ -1122,17 +1126,21 @@
   const STORE_SYM = { shape: 'cart', fill: C.evergreen, stroke: '#ffffff', size: 20 };
   const ACCESS_SYM = { rail: byId.rail, busStops: { shape: 'circle', fill: BUS, stroke: '#ffffff', size: 12 }, schools: byId.schools,
     grocery: STORE_SYM, snap: STORE_SYM, wic: STORE_SYM, childcare: byId.childcare, medical: byId.hospitals };
+  /* Their popups: the layer's icon (medical is a hospital or a clinic), the name, the line or routes, the road distance. */
+  const ACCESS_ICON = { rail: 'rail', busStops: 'busStops', schools: 'schools', grocery: 'snap', snap: 'snap', wic: 'wic', childcare: 'childcare' };
+  const ACCESS_SUB = { rail: (p) => `SEPTA ${p.line}`, busStops: (p) => `Routes ${p.routes}` };
   const placeName = (p) => p.station || p.name || p.Name || p.Store_Name || p.facility_name || p.CONAME || '';
   function blinkAccess(k) {
     const fs = accessFs[k], key = 'acc:' + k;
     if (!fs || !fs.length) return;
     if (!shedPts[key]) {
-      const sym = ACCESS_SYM[k], sz = sym.size || 18, fmt = ACCESS.find((a) => a[0] === k)[2];
+      const sym = ACCESS_SYM[k], sz = sym.size || 18;
       const ic = L.divIcon({ className: 'pt-icon shed-pt', html: shapeSvg(sym.shape, sym.fill, sym.stroke || '#ffffff', sz), iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] });
       shedPts[key] = fs.map(([f, d]) => {
         const [lng, lat] = f.geometry.coordinates;
         return L.marker([lat, lng], { icon: ic, title: String(placeName(f.properties)), zIndexOffset: 500 })
-          .bindPopup(`<h4>${fmt(f.properties)}</h4><p>${num(d, 2)} mi by road</p>`).addTo(shed);
+          .bindPopup(popHtml(ACCESS_ICON[k] || (f.properties.CONAME ? 'clinics' : 'hospitals'), { title: placeName(f.properties),
+            lines: [ACCESS_SUB[k] ? ACCESS_SUB[k](f.properties) : '', `${num(d, 2)} mi by road`] })).addTo(shed);
       });
     }
     blink(key);
@@ -1524,20 +1532,23 @@
 
   /* The Fit Score Method window, opened from the header. Built from SCORE_DIST, SCORE and DENSITY, so it can't drift from the scoring. */
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-  $('#method-body').innerHTML = '<p>Every vacant site that Find Sites returns gets a fit score from 0 to 100. Higher means closer to daily needs '
-    + 'and already served by public utilities. The list of found sites is sorted by it.</p>'
-    + '<table class="stats"><caption>Distance factors</caption><thead><tr><th scope="col">Nearest…</th><th scope="col" class="n">Points</th>'
-    + '<th scope="col" class="n">Full points within</th><th scope="col" class="n">No points beyond</th></tr></thead><tbody>'
-    + Object.entries(SCORE_DIST).map(([k, [p, n, f]]) => `<tr><th scope="row">${esc(cap(DIST_LABEL[k]))}</th><td class="n">${p}</td><td class="n">${n} mi</td><td class="n">${f} mi</td></tr>`).join('')
-    + '</tbody></table>'
-    + '<p>Between the two distances the points fall off in a straight line. Distances are straight-line from a point inside the site. '
-    + '(The site summary\'s ½-mile counts are measured along roads instead.)</p>'
-    + '<table class="stats"><caption>Location and service factors</caption><thead><tr><th scope="col">Site is…</th><th scope="col" class="n">Points</th></tr></thead><tbody>'
-    + [['In a Qualified Census Tract or Difficult Development Area', SCORE.qctDda], ['In the public sewer service area', SCORE.sewer], ['In the public water service area', SCORE.water]]
-      .map(([k, v]) => `<tr><th scope="row">${k}</th><td class="n">${v}</td></tr>`).join('')
-    + `</tbody><tfoot><tr><th scope="row">Most points possible</th><td class="n">${Object.values(SCORE_DIST).reduce((a, [p]) => a + p, 0) + SCORE.qctDda + SCORE.sewer + SCORE.water}</td></tr></tfoot></table>`
-    + `<p><strong>Estimated homes</strong> = acres × ${BUILDABLE * 100}% buildable × homes per acre for the zoning category: `
-    + Object.entries(DENSITY).map(([k, v]) => `${v} per acre ${esc(k)}`).join(', ') + '; none for other zoning.</p>'
+  const maxPts = Object.values(SCORE_DIST).reduce((a, [p]) => a + p, 0) + SCORE.qctDda + SCORE.sewer + SCORE.water;
+  $('#method-count').textContent = `${maxPts} points max`;
+  const mGroup = (ico, title, table) => `<section class="ds-group"><div class="ds-group-head"><h3>${icon(ico)} ${title}</h3></div>${table}</section>`;
+  $('#method-body').innerHTML = '<p class="ds-banner">' + icon('info') + '<span>Every vacant site that Find Sites returns gets a fit score from 0 to '
+    + `${maxPts}. Higher means closer to daily needs and already served by public utilities. The list of found sites is sorted by it.</span></p>`
+    + mGroup('car', 'Distance factors', '<table class="ds-table plain"><caption class="sr-only">Distance factors</caption><thead><tr><th scope="col">Nearest…</th><th scope="col" class="n">Points</th>'
+      + '<th scope="col" class="n">Full points within</th><th scope="col" class="n">No points beyond</th></tr></thead><tbody>'
+      + Object.entries(SCORE_DIST).map(([k, [p, n, f]]) => `<tr><th scope="row">${esc(cap(DIST_LABEL[k]))}</th><td class="n">${p}</td><td class="n">${n} mi</td><td class="n">${f} mi</td></tr>`).join('')
+      + '</tbody></table>'
+      + '<p>Between the two distances the points fall off in a straight line. Distances are straight-line from a point inside the site. '
+      + '(The site summary\'s ½-mile counts are measured along roads instead.)</p>')
+    + mGroup('pin', 'Location and service factors', '<table class="ds-table plain"><caption class="sr-only">Location and service factors</caption><thead><tr><th scope="col">Site is…</th><th scope="col" class="n">Points</th></tr></thead><tbody>'
+      + [['In a Qualified Census Tract or Difficult Development Area', SCORE.qctDda], ['In the public sewer service area', SCORE.sewer], ['In the public water service area', SCORE.water]]
+        .map(([k, v]) => `<tr><th scope="row">${k}</th><td class="n">${v}</td></tr>`).join('')
+      + `</tbody><tfoot><tr><th scope="row">Most points possible</th><td class="n">${maxPts}</td></tr></tfoot></table>`)
+    + mGroup('home', 'Estimated homes', `<p class="help-card"><strong>Estimated homes</strong> = acres × ${BUILDABLE * 100}% buildable × homes per acre for the zoning category: `
+      + Object.entries(DENSITY).map(([k, v]) => `${v} per acre ${esc(k)}`).join(', ') + '; none for other zoning.</p>')
     + '<p class="note-card">' + icon('info') + '<span>A factor whose data did not load scores nothing. The weights and densities are placeholder '
     + 'assumptions, not zoning determinations.</span></p>';
   const methodWin = $('#method-win');

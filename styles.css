@@ -41,38 +41,42 @@ html, body { height: 100%; margin: 0; }
    window and the map's popups (app.js docks them) open at the top right, just under the banner. */
 :root { --popup-top: calc(var(--header-height) + 0.75rem); --popup-right: 0.75rem; }
 .method-win { margin: auto;
-  width: min(36rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 0.9rem 1.1rem 1rem; box-sizing: border-box;
+  width: min(36rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 0; overflow-y: auto; box-sizing: border-box;
   border: 2px solid var(--cobalt); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3); }
 .method-win::backdrop { background: rgba(2, 31, 45, 0.45); }
-.method-win h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 1.05rem; color: var(--strip-ink); }
-.method-win h2 .ico { width: 1.3rem; height: 1.3rem; }
+/* All three share Data Sources' frame: a sticky header with a rule under it, a round close button, a padded body, a
+   Frost banner first, then card-like sections, each a heading over a white card or table (.ds-group). */
+.method-win > .card-head { position: sticky; top: 0; z-index: 2; padding: 0.85rem 1.25rem; border-bottom: 1px solid var(--line);
+  background: var(--card); }
+.method-win h2 { display: flex; align-items: center; gap: 0.6rem; margin: 0; font-size: 1.25rem; color: var(--strip-ink); }
+.method-win h2 > .ico { width: 1.5rem; height: 1.5rem; }
+.method-win > .card-head .icon-btn { width: 2.25rem; height: 2.25rem; border-radius: 50%; }
+#method-body, .help-body, #sources-body { padding: 1rem 1.25rem 1.1rem; }
+.method-win p.ds-banner { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0 0 1rem; padding: 0.75rem 0.9rem; border: 1px solid #a9dcd6;
+  border-radius: 8px; background: var(--frost-tint); color: var(--ink); font-size: 0.82rem; }   /* ink 15:1 on the Frost tint */
+.ds-banner .ico { flex: none; width: 1.2rem; height: 1.2rem; color: var(--cobalt); }
+.method-win .ds-group:last-child { margin-bottom: 0; }
 .method-win p { margin: 0.6rem 0; font-size: 0.85rem; line-height: 1.45; }
-.method-win table.stats { margin-top: 0.5rem; }
-.method-win tfoot th, .method-win tfoot td { font-weight: 700; border-bottom: 0; }
+/* Fit Score's tables: the Data Sources table without sort buttons */
+.ds-table.plain { table-layout: auto; }
+.ds-table.plain thead th:nth-child(n) { width: auto; padding: 0.55rem 0.75rem; color: var(--ink); font-weight: 700; }
+.ds-table.plain thead th.n, .ds-table.plain td.n { text-align: right; }
+.ds-table.plain td.n { color: var(--ink); font-variant-numeric: tabular-nums; }
+.ds-table.plain tfoot > tr > * { border-top: 1px solid var(--line); border-bottom: 0; font-weight: 700; background: var(--cobalt-tint); color: var(--ink); }
 .header-btn + .header-btn { margin-left: 0.5rem; }
-/* How to Use window: scrolls when it is taller than the screen */
-.help-win { width: min(42rem, calc(100vw - 2rem)); overflow-y: auto; }
+/* How to Use window: each section a heading over a white card */
+.help-win { width: min(42rem, calc(100vw - 2rem)); }
 .help-body { font-size: 0.85rem; line-height: 1.45; }
-.help-body h3 { display: flex; align-items: center; gap: 0.5rem; margin: 1rem 0 0.3rem; padding-top: 0.75rem; border-top: 1px solid var(--line);
-  font-size: 0.95rem; color: var(--strip-ink); }
-.help-body h3 .ico { width: 1.2rem; height: 1.2rem; flex: none; }
-.help-body ol, .help-body ul { margin: 0.3rem 0; padding-left: 1.3rem; }
+.help-card { padding: 0.55rem 0.9rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.help-card > p { margin: 0.2rem 0; }
+.help-body ol, .help-body ul { margin: 0; padding-left: 1.3rem; }
 .help-body li { margin: 0.3rem 0; }
 /* Data Sources window: a header with a dataset count, a Frost banner, search and category tabs, then one card-like
    table per publisher with sortable columns, a traced icon per dataset (assets/dataset-icons.svg) and date pills. */
-.sources-win { width: min(66rem, calc(100vw - 2rem)); overflow-y: auto; padding: 0; }
-.sources-win > .card-head { position: sticky; top: 0; z-index: 2; padding: 0.85rem 1.25rem; border-bottom: 1px solid var(--line);
-  background: var(--card); }
-.sources-win h2 { font-size: 1.25rem; gap: 0.6rem; }
-.sources-win h2 > .ico { width: 1.5rem; height: 1.5rem; }
+.sources-win { width: min(66rem, calc(100vw - 2rem)); }
 .ds-badge { margin-left: 0.25rem; padding: 0.1rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
   color: var(--ink-muted); font-size: 0.75rem; font-weight: 500; }
 .ds-badge:empty { display: none; }
-#sources-close { width: 2.25rem; height: 2.25rem; border-radius: 50%; }
-#sources-body { padding: 1rem 1.25rem 1.1rem; }
-.sources-win p.ds-banner { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0 0 1rem; padding: 0.75rem 0.9rem; border: 1px solid #a9dcd6;
-  border-radius: 8px; background: var(--frost-tint); color: var(--ink); font-size: 0.82rem; }   /* ink 15:1 on the Frost tint */
-.ds-banner .ico { flex: none; width: 1.2rem; height: 1.2rem; color: var(--cobalt); }
 .ds-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem; margin-bottom: 1.1rem; }
 .ds-search { position: relative; flex: 1 1 16rem; }
 .ds-search .ico { position: absolute; left: 0.7rem; top: 50%; width: 1rem; height: 1rem; transform: translateY(-50%); color: var(--ink-muted); pointer-events: none; }
@@ -121,7 +125,7 @@ th[aria-sort="ascending"] .sort-mark .down, th[aria-sort="descending"] .sort-mar
 .sources-win p.ds-none { margin: 0 0 1rem; color: var(--ink-muted); }
 @media (max-width: 720px) {
   .ds-table thead th:nth-child(1) { width: 40%; }
-  .ds-table thead th:nth-child(3), .ds-table td:nth-child(3) { display: none; }   /* a phone drops Used for */
+  .ds-table:not(.plain) thead th:nth-child(3), .ds-table:not(.plain) td:nth-child(3) { display: none; }   /* a phone drops Used for */
 }
 .app-logo { height: 4.2rem; width: auto; flex: none; }
 .app-title { margin: 0; padding-left: 1rem; border-left: 2px solid var(--header-rule); font-family: var(--font-display);
@@ -305,11 +309,12 @@ input[type="checkbox"] { accent-color: var(--cobalt); width: 1rem; height: 1rem;
 /* Attribution stays clear of the scale bar on the left */
 .map-wrap .leaflet-control-attribution { max-width: calc(100% - 10rem); font-size: 10px; }
 .leaflet-control-scale-line { border: 2px solid var(--cobalt); border-top: 0; color: var(--cobalt); font-weight: 700; background: rgba(255, 255, 255, 0.85); }
-/* North arrow: the sheet's navigate arrow turned to point straight up (the map never rotates) */
-.north { position: absolute; right: 0.75rem; bottom: 1.9rem; z-index: 940; pointer-events: none; display: grid; justify-items: center; align-content: center;
-  width: 3.4rem; height: 3.4rem; border-radius: 50%; background: #fff; border: 2px solid var(--cobalt); color: var(--cobalt); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
-.north span { font-weight: 800; font-size: 0.8rem; line-height: 1; }
-.north .ico { width: 1.5rem; height: 1.5rem; transform: rotate(-30deg); }
+/* North arrow: a split, sharp-pointed arrow (the map never rotates); the right half is white, outlined */
+.north { position: absolute; right: 0.75rem; bottom: 1.9rem; z-index: 940; pointer-events: none; display: grid; place-items: center;
+  width: 3.4rem; height: 3.4rem; border-radius: 50%; background: #fff; border: 2px solid var(--cobalt); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
+.north svg { width: 2.1rem; height: 2.1rem; overflow: visible; }
+.north path { fill: var(--cobalt); stroke: var(--cobalt); stroke-width: 1; stroke-linejoin: miter; stroke-miterlimit: 10; }
+.north path.lit { fill: #fff; }
 
 /* Layer window: top right of the window, with the other pop-ups */
 .layers-win { position: fixed; top: var(--popup-top); right: var(--popup-right); left: auto; z-index: 960; width: 21rem;
@@ -465,7 +470,7 @@ button.access-row:focus-visible { outline: 2px solid #fab223; outline-offset: -2
 :root[data-theme="dark"] .summary { --rel-red: #ff9e94; }
 .sum-census .rel { margin-left: 0.1rem; font-weight: 700; }
 .sum-census .rel-c { color: var(--ink-muted); }
-.sum-census .rel-l { color: var(--rel-red); }
+.sum-census .rel-l { color: var(--rel-red); font-size: 1.25em; font-weight: 800; line-height: 1; vertical-align: -0.05em; }   /* larger than † so it stands out */
 .acs-key { margin: 0.4rem 0 0; font-size: 0.74rem; }
 .acs-key + .acs-key { margin-top: 0.15rem; }
 
@@ -483,7 +488,7 @@ button.access-row:focus-visible { outline: 2px solid #fab223; outline-offset: -2
 .kpis > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .result-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin: 0 0 0.9rem; }
 .result-tools button { font-size: 0.85rem; padding-inline: 0.5rem; white-space: nowrap; }
-.summary .result-tools { margin: 0.8rem 0 0; }
+.summary .result-tools { grid-template-columns: 1fr; margin: 0.8rem 0 0; }
 table.stats { width: 100%; border-collapse: collapse; font-size: 0.82rem; background: #fff; border-radius: 8px; overflow: hidden; margin-bottom: 0.6rem; }
 /* Captions stay table-captions (flex would pull them into the table's rows); the icon sits inline */
 table.stats caption, h3.sub { text-align: left; font-weight: 700; font-size: 0.95rem; padding: 0.3rem 0 0.4rem; margin: 0; color: var(--cobalt); }
@@ -548,18 +553,31 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
 .popup-dock .leaflet-popup { position: relative; margin: 0; text-align: left; }
 .popup-dock .leaflet-popup:not(:last-child) { display: none; }   /* a closing popup fades out while the next opens */
 .popup-dock .leaflet-popup-tip-container { display: none; }
-.popup-dock .leaflet-popup-content-wrapper { border: 2px solid var(--cobalt); border-radius: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
-/* Docked popups read a size up from Leaflet's: larger text, padding and close button (app.js widens maxWidth to match). */
-.popup-dock .leaflet-popup-content { margin: 1rem 2.5rem 1rem 1.25rem; font-size: 1.05rem; line-height: 1.45; }
-.popup-dock .leaflet-popup-content h4 { margin-bottom: 0.3rem; font-size: 1.2rem; }
-.popup-dock .leaflet-popup-content p { margin: 0.2rem 0; }
-/* Brownfields' bottom line: EPA record at the left, Google Street View at the bottom right. */
-.leaflet-popup-content .pop-links { display: flex; gap: 1rem; }
-.leaflet-popup-content .pop-links .sv-link { margin-left: auto; }
-/* Every other popup: Google Street View on its own line at the bottom. */
-.popup-dock .leaflet-popup-content .sv-row { margin-top: 0.5rem; font-weight: 600; }
-.popup-dock .leaflet-popup-content .sv-row a { color: #03425c; }   /* popups stay white in dark mode: Cobalt on white 10.6:1 */
-.popup-dock a.leaflet-popup-close-button { width: 2.25rem; height: 2.25rem; font: 1.6rem/2.25rem Tahoma, Verdana, sans-serif; }
+.popup-dock .leaflet-popup-content-wrapper { padding: 0; overflow: hidden; border: 2px solid var(--cobalt); border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+/* Popup card (popHtml in app.js): a Cobalt band with the layer's icon and the name, a white body, a footer of links.
+   Popups stay white in dark mode. White on the band's Cobalt is 10.8:1, on its lightest stripe 8.1:1. */
+.popup-dock .leaflet-popup-content { margin: 0; font-size: 1.05rem; line-height: 1.45; }
+.pop-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.8rem 3rem 0.8rem 1rem; color: #fff;
+  background: linear-gradient(115deg, #03425c 0 58%, #064a68 58% 80%, #0a5577 80%); }
+.pop-ico { flex: none; width: 1.9rem; height: 1.9rem; }
+.leaflet-popup-content .pop-head h4 { margin: 0; padding-left: 0.75rem; border-left: 2px solid rgba(255, 255, 255, 0.55); color: #fff;
+  font-size: 1.1rem; font-weight: 800; letter-spacing: 0.04em; line-height: 1.25; text-transform: uppercase; }
+.pop-body { padding: 0.75rem 1.1rem 0.7rem; color: #41505a; font-size: 0.95rem; }   /* muted 8.3:1 on white */
+.pop-body.has-addr { padding-left: 2.75rem; }   /* a gutter for the pin, so the lines under the address align with it */
+.leaflet-popup-content .pop-body p { margin: 0.1rem 0; }
+.leaflet-popup-content .pop-body p.pop-addr { position: relative; color: #0b1b24; font-size: 1.1rem; font-weight: 600; }
+.pop-addr .ico { position: absolute; left: -1.75rem; top: 0.1rem; width: 1.3rem; height: 1.3rem; color: #03425c; }
+.pop-foot { display: flex; align-items: center; margin: 0 1.1rem; padding: 0.6rem 0 0.75rem; border-top: 1px solid rgba(3, 66, 92, 0.16); }
+.pop-foot:empty { display: none; }
+.leaflet-popup-content .pop-foot a { display: inline-flex; align-items: center; gap: 0.45rem; color: #03425c; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px; }   /* Cobalt on white 10.8:1 */
+.pop-foot a + a { margin-left: 1rem; padding-left: 1rem; border-left: 1px solid rgba(3, 66, 92, 0.25); }
+.pop-foot .ico { flex: none; width: 1.25rem; height: 1.25rem; }
+.popup-dock a.leaflet-popup-close-button { top: 0.55rem; right: 0.5rem; width: 2.25rem; height: 2.25rem; color: #fff;
+  font: 1.8rem/2.25rem Tahoma, Verdana, sans-serif; }
+.popup-dock a.leaflet-popup-close-button:hover, .popup-dock a.leaflet-popup-close-button:focus-visible { color: #fff; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18); }   /* stays white: Marigold is only 4.4:1 on the stripe under it */
 .leaflet-container { font: 13px/1.4 var(--font-display); }
 .leaflet-popup-content h4 { margin: 0 0 0.2rem; font-size: 0.9rem; color: #03425c; }
 .leaflet-popup-content p { margin: 0.1rem 0; }
