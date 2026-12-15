@@ -2,6 +2,18 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-15 (late night)
+
+- **Map pop-ups redesigned:** a blue title band with the layer's icon and the
+  place's name, the address by a pin, and links along the bottom: **EPA
+  Report** on brownfields and **Google Street View** on every pop-up.
+- **How to Use and Fit Score Method match Data Sources:** the same header, an
+  intro banner, and each section in its own card. Fit Score shows its 100-point
+  maximum by the title.
+- **North arrow** is now a sharp arrow without the N.
+- **Print Summary** spans the full width of the Site Summary.
+- The red **‡ unreliable** mark on census figures is larger and easier to see.
+
 ## 2026-12-15 (night)
 
 - **Data Sources window redesigned:** a dataset count, a search box, category

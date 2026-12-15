@@ -2,6 +2,24 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-15 — Pop-up cards, matching windows, north arrow, EPA and clinics data questions
+
+**Goal:** Rebuild pop-ups to Jon's mock, give How to Use and Fit Score the Data Sources look, and answer whether EPA's site detail and the app's data are open.
+
+**Changes:**
+- One `popHtml` renderer builds every pop-up; Street View joins each footer via the `popupopen` hook. Globe and report icons traced with potrace via a new `extra/` step in `trace.js`.
+- `.method-win` carries the Data Sources frame; Fit Score tables use `.ds-table.plain`. Full-width Print Summary, split-SVG north arrow, ‡ at 1.25em.
+- Answered: EPA's CIMC detail has no API (Jon keeps the link); the clinics layer exposes Esri Business Analyst fields publicly.
+
+**Commits:**
+- `ba2585d` feat(ui): pop-up cards, matching How to Use and Fit Score windows
+
+**Usage & cost:** Estimated cost: $3.62 · Total duration (API): 8m 42s · Total duration (wall): 37m 6s · Total code changes: 23 lines added, 4 lines removed · claude-opus-5-5: 6.8k input, 46.3k output, 8.1m cache read, 131.1k cache write ($3.62) · claude-haiku-5-5: 1.2k input, 888 output, 10.9k cache read, 7.1k cache write ($0.0016) · Current session 46% used · Current week 39% used
+
+**Follow-ups:**
+- Jon to check pop-up, window, north arrow (2.1rem) and ‡ sizes, all set by eye.
+- HHS to confirm the Doctors_Clinics licence allows the layer's public sharing.
+
 ## 2026-12-15 — Bigger pop-ups with Street View, centred windows, Data Sources redesign with traced icons
 
 **Goal:** Pad the summary's lists, enlarge map pop-ups and add Street View, centre the header windows, and rebuild Data Sources to Jon's mock with icons traced from his sheet.
