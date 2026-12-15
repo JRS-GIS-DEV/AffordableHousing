@@ -2,6 +2,35 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-14 — Vacant land colour, Data Sources "Created by", transit and park layers withdrawn
+
+**Goal:** Fix grey-on-grey vacant land, credit each dataset's creator in Data Sources, and try transit, park and water reference layers.
+
+**Changes:**
+- Vacant land: Evergreen at 0.6 opacity, no outline. Frost with a teal outline was tried first and replaced (Jon's call). DDAs are back to their original Frost style.
+- Data Sources: new "Created by" column, taken from each source's own metadata. Five sources name no creator and say so: geocoder, sewer, water, County-invested, WIC. Land Use credits the Montgomery County Planning Commission; Jon clarified that the root rule covers authorship of his work, not data credits.
+- Everything below was built and then fully reverted at Jon's request. Uncommitted: app.js and styles.css.
+
+**Commits:**
+- none (uncommitted)
+
+**Usage & cost:** Estimated cost $8.62; Total duration (API) 21m 19s; Total duration (wall) 1h 5m 17s; Total code changes 287 lines added, 70 lines removed; claude-haiku-5-5: 1.2k input, 13 output, 0 cache read, 0 cache write ($0.0001); claude-opus-5-5: 8.4k input, 109.9k output, 16.4m cache read, 388.7k cache write ($8.62); Prompt cache 125 requests, 97% of input tokens from cache, 1 miss. Session 24% used; week 28% used. These are whole-conversation totals and include the previous entry's $2.01.
+
+**Derivation:**
+- **Withdrawn, all reverted to the state above. Backup in the session scratchpad, not kept.**
+  - Within ½ Mile groups for Rail Stations (cards showing line and type) and Bus Stops (rows with routes). Count pills said "stations"/"stops".
+  - Summary chips showing only those that apply (Jon's ask). The "No public sewer"/"No public water" chips went with it.
+  - Reference layers, not clickable and drawn faintly: DVRPC `passengerrail` (SEPTA rail lines, Cobalt 2.5 px at 0.5) and DVRPC `planning/dvrpc_protectedopenspace` (public land only, about 4,450 polygons, 1.4 MB).
+  - County `Montgomery_County_Water_Features` and `Montgomery_County_Streams`: "too busy" (Jon).
+  - The rollback was prompted by blank icons in Jon's screenshot. The icons were not caused by these edits: `icons.svg` and `index.html` were unchanged and served correctly.
+- **"Under the basemap"** was a misreading. The layers were in pane 410, above tilePane at 200. Positron's water (rgb 194,200,202) swallowed a faint Cobalt overlay.
+- **Proposed, not done:** override Positron's paint colours for water, parks, road casings and labels after the style loads.
+
+**Follow-ups:**
+- Jon: do the icons still render after a fresh tab? Do the vacant colour and the 4-column dialog look right?
+- Supply creators for the five "Not stated" sources.
+- Reword the root CLAUDE.md Planning Commission rule? Asked, no answer yet.
+
 ## 2026-12-14 — Within ½ Mile restyle and Data Sources window
 
 **Goal:** Restyle the summary's Within ½ Mile section after Jon's mockup, and add a Data Sources window with last-updated dates.

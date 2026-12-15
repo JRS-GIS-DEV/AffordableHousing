@@ -2,6 +2,14 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-14 (evening)
+
+- **Vacant land stands out:** it's now a solid Evergreen, no longer a faint
+  fill that read as grey on the grey basemap.
+- **Who made each dataset:** the Data Sources window has a **Created by**
+  column, taken from each source's own credits. Where a source names no
+  creator, the window says so and gives who publishes it.
+
 ## 2026-12-14 (later)
 
 - **Within ½ Mile, by road:** the site summary lists LIHTC, HOME,
