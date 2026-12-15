@@ -2,6 +2,21 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-15 (late)
+
+- **Stores and bus stops no longer doubled or missing:** large map layers
+  were loading some places twice and skipping others. SNAP and grocery
+  stores and SEPTA stops now all load once, so Access counts and fit scores
+  may change a little.
+- **Within ½ Mile moves up:** it now sits above Access and Census Tract,
+  its groups sit two to a row, and every group starts closed. Click a group
+  to open it. Clicking a place's pin now makes that point flash on the map.
+- **Census figures marked with a dagger:** a gray † means use with caution
+  and a red ‡ means unreliable, explained under the table. The eye icon is
+  gone.
+- **Map pop-ups** open at the top right of the map itself, so they no
+  longer cover the button that opens and closes Sites Found.
+
 ## 2026-12-15 (evening)
 
 - **How reliable is each census figure:** the Census Tract section of the

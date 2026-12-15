@@ -2,6 +2,30 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-15 — Within ½ Mile moved up, ACS daggers, paging fix for duplicated stores
+
+**Goal:** Rework the summary's Within ½ Mile and Census Tract sections, move map pop-ups into the map frame, and explain a doubled SNAP store.
+
+**Changes:**
+- Within ½ Mile sits above Access and Census Tract, two groups to a row at double width, all closed to start; a place's pin button blinks its point.
+- Census Tract: warning words and eye icon removed; gray † use with caution, red ‡ unreliable, key under the table. Map pop-ups dock at the top right of the map frame.
+- `queryAll` pages in object-ID order: unordered pages repeated rows and dropped as many.
+
+**Commits:**
+- `fdfd7c2` fix(data): page large layers in ID order so rows aren't repeated or lost
+- `94cc1c0` feat(summary): Within 1/2 Mile above Access, two-up and closed; ACS marks
+
+**Usage & cost:** Estimated cost $3.28; Total duration (API) 5m 52s; Total duration (wall) 1h 36m 58s; Total code changes 74 lines added, 33 lines removed; claude-opus-5-5: 4.6k input, 35.7k output, 8.1m cache read, 115.4k cache write ($3.28); claude-haiku-5-5: 1.2k input, 24 output, 0 cache read, 0 cache write ($0.0001); Prompt cache 66 requests, 98% of input tokens from cache, no misses. Session 19% used; week 35% used.
+
+**Derivation:**
+- **Withdrawn:** the eye icon and its method tip (built in `d497291`) are removed at Jon's request; the CV explanation now lives in the key under the table. The tip's `methodHtml` read a module-level `D` that doesn't exist, a latent error hidden because it ran only on hover; the first version of `acsKey` copied it and hung the summary at "Looking up this site…". `acsKey(acs)` now takes the data.
+- Jon asked for "the cross" plus a red cross; no earlier cross was found in code or logs, so † was used, and ‡ for unreliable so colour isn't the only cue (WCAG 1.4.1). Red `#b3261e` is 6.5:1 on white and `#ff9e94` 5.7:1 on `#063f57`.
+- Paging measured against live services: SNAP 1,577 rows → 1,205 unique unordered, 1,577 ordered; SEPTA stops 12,314 → 10,663 vs 12,314. The ID fallback dedupe rarely fires: GeoJSON omits `id` unless the OID is in `outFields`.
+
+**Follow-ups:**
+- Nothing verified in a browser; layer window and How to Use still dock to the window's top right.
+- Access counts and fit scores using SNAP, grocery, WIC or bus stops may shift now that missing rows load.
+
 ## 2026-12-15 — ACS reliability marks, top-right pop-ups, brownfield parcel trial
 
 **Goal:** Flag shaky ACS figures, move every pop-up to the top right, tidy Within ½ Mile, and test whether brownfields can be tied to parcels.
