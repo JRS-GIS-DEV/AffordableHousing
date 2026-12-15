@@ -2,6 +2,22 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-15
+
+- **Rail lines on the map:** a new **SEPTA rail and Metro lines** layer,
+  drawn as a railway with black cross-ties. Click a line for its name.
+- **Bus routes:** "SEPTA routes" is now **Bus routes**, in green, with
+  rail, Metro and trolley routes left out. Bus stops are the same green.
+- **Amenities come on with the travel shed:** opening a site summary turns
+  on every Amenities layer; Start Over turns them off again.
+- **No more double counting:** HOME, LIHTC and County-invested sites each
+  show once per project. HOME phases at one location are one point that adds
+  up their units and dollars.
+- **HOME is purple:** so it no longer looks like the highlighted site.
+- **More room to review sites:** stepping through Sites Found folds the list
+  to a strip on the right and doubles the Site Summary into two columns.
+- **Parcels:** outlines are a little lighter.
+
 ## 2026-12-14 (evening)
 
 - **Vacant land stands out:** it's now a solid Evergreen, no longer a faint

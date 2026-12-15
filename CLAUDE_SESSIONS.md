@@ -2,6 +2,27 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-15 — Rail lines, bus routes, one point per project, double-width review
+
+**Goal:** Fix transit layers, stop the site summary double counting housing, and give the summary room while stepping through found sites.
+
+**Changes:**
+- Transit: new SEPTA rail and Metro lines layer (DVRPC `passengerrail`; Cobalt line, black ties `1.5 12` px). "SEPTA routes" is now Bus routes in `#4d7a5f`, with `RAIL_ROUTES` filtered out. Every Amenities layer comes on with the shed. HOME is purple `#7b3fa0`. Parcels are at 0.7 opacity. Jon said map colours need not be brand colours.
+- `onePerProject` merges HOME by geocoded point, LIHTC by address+city+units, and County-invested by name. It runs in the browser; no service was touched. The county layer itself holds Elon @ Montgomery Park II twice, and its owner should delete one.
+- Stepping through Sites Found makes the summary 40rem (38rem under 1500px) and two columns, and folds the list to a strip.
+
+**Commits:**
+- `77f632c` feat(map): rail lines, bus routes, one point per project, review layout
+
+**Usage & cost:** Estimated cost $3.69; Total duration (API) 7m 34s; Total duration (wall) 3h 9m 23s; Total code changes 15 lines added, 0 lines removed; claude-haiku-5-5: 1.2k input, 13 output, 0 cache read, 0 cache write ($0.0001); claude-opus-5-5: 6.3k input, 50.0k output, 8.2m cache read, 127.3k cache write ($3.69); Prompt cache 64 requests, 98% of input tokens from cache, no misses. Session 10% used; week 30% used.
+
+**Derivation:**
+- **Withdrawn:** HOME grouped by address + ZIP missed PHFA MF Montgomery Park's three phases (Lot #1, plain, Lot 3), which share one point. It was replaced by grouping on point: units take the max per address and are summed across addresses. A county-wide check showed that point grouping merges only the 9 known groups (114 → 104).
+- The rail lines layer, withdrawn on 2026-12-14, is back at Jon's request, drawn with ties.
+
+**Follow-ups:**
+- Jon to check the two-column summary for scroll balance. Nothing has been verified in a browser.
+
 ## 2026-12-14 — Vacant land colour, Data Sources "Created by", transit and park layers withdrawn
 
 **Goal:** Fix grey-on-grey vacant land, credit each dataset's creator in Data Sources, and try transit, park and water reference layers.
