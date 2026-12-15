@@ -2,6 +2,20 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-15 (evening)
+
+- **How reliable is each census figure:** the Census Tract section of the
+  Site Summary shows each figure's margin of error, and marks figures that
+  should be used with caution or are unreliable. Hover the eye icon at the
+  top right of the section to see how they are judged. On the map, tracts
+  whose figure is unreliable are lighter with a dotted edge.
+- **Pop-ups open at the top right:** How to Use, Data Sources, Fit Score
+  Method, the layer window and the boxes from clicking the map all open in
+  the top right, under the banner.
+- **Within ½ Mile:** place names are no longer all capitals, and empty
+  groups show just their 0.
+- **Parcels** are fainter, so the map beneath reads through.
+
 ## 2026-12-15 (afternoon)
 
 - **How to Use:** a new button, left of Data Sources, opens a guide to

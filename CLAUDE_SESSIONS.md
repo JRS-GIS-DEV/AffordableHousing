@@ -2,6 +2,30 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-15 — ACS reliability marks, top-right pop-ups, brownfield parcel trial
+
+**Goal:** Flag shaky ACS figures, move every pop-up to the top right, tidy Within ½ Mile, and test whether brownfields can be tied to parcels.
+
+**Changes:**
+- `build-acs.js` fetches margins and rates each figure by CV (15/30%); summary shows ± and marks, eye icon opens the method tip right of the column; unreliable tracts dotted and lighter on the map.
+- Windows, layer window and map popups dock top right under the banner (map popups via a `L.Popup.include` override of Leaflet 1.9.4 internals).
+- Within ½ Mile: all-caps names in normal case (`nameCase`), "No sites within radius" removed; parcels 0.7 → 0.5 → 0.3 opacity at Jon's request.
+
+**Commits:**
+- `d497291` feat(summary): ACS reliability marks, top-right pop-ups, normal-case names
+
+**Usage & cost:** Estimated cost $4.14; Total duration (API) 8m 18s; Total duration (wall) 32m 26s; Total code changes 149 lines added, 18 lines removed; claude-opus-5-5: 2.5k input, 54.8k output, 9.1m cache read, 151.7k cache write ($4.14); claude-haiku-5-5: 1.2k input, 16 output, 0 cache read, 0 cache write ($0.0001); Prompt cache 74 requests, 98% of input tokens from cache, no misses. Session 10% used; week 33% used.
+
+**Derivation:**
+- **Brownfield → parcel trial (scratch only, nothing built):** of 88 EPA ACRES sites, 80 EPA points sit on no parcel (street-centerline geocodes). County composite locator: 69 PointAddress, 13 StreetAddress, 3 StreetInt, 2 StreetName, 1 none; 66 landed on a parcel, but the locator **drops E/W/N/S** ("300 E" and "300 W Washington St" return one point), so ≥5 were wrong parcels, up to 2,631 ft off. County address points (`St_PreDir`, `UPI` = TAXPIN) gave 55 exact single-parcel matches; ~10 more need a better parser; ~20 need hand placement (9 on E Main St, Norristown, with no address points; 5 intersections). Recommendation: address points first, locator only for undirected addresses, override list for the rest. Awaiting Jon's go-ahead.
+- CV cutoffs 15/30% are the common Census/planning convention (Esri uses 12/40); Jon approved 15/30. They live in `CV` in `build-acs.js` and ship in the file's metadata. At tract level only 18 of 215 tracts rate reliable for 30%+ rent burden, 4 for 50%+.
+- **Withdrawn:** the eye tip first toggled on click; a tap fires mouseover then click, closing it at once, so a click now only opens and an outside click closes.
+- "No sites within radius" has been in the code since `4890355`; no commit or log records a removal, so Jon's "changed back" could not be traced.
+
+**Follow-ups:**
+- Docked popups no longer point at their feature; a highlight ring on the clicked point is offered. Nothing verified in a browser.
+- Brownfield parcel matching plan awaits a yes.
+
 ## 2026-12-15 — Summary layout, Access blink rows, boxed places, How to Use
 
 **Goal:** Tighten the double-width site summary and add a How to Use window.
