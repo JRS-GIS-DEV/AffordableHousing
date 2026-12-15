@@ -605,7 +605,7 @@
   /* ---------- Layers ---------- */
   const LAYERS = [
     { id: 'vacant', group: 'Site screening', label: 'Vacant land (2025 land use)', data: 'vacant', pane: 'sites', on: true,
-      style: { stroke: false, fillColor: C.evergreen, fillOpacity: 0.32 },
+      style: { stroke: false, fillColor: C.evergreen, fillOpacity: 0.6 },   // 0.6, not 0.32: at a third it read as grey on the grey basemap
       count: (fc) => `${num(fc.features.length)} parcels · ${num(fc.features.reduce((a, f) => a + (f.properties.Acres || 0), 0))} acres` },
     { id: 'landuse', group: 'Site screening', label: 'Land use (2025)', kind: 'bbox', minZoom: 14, url: SRC.landuse, outFields: 'MC_LU', pane: 'zones' },
     { id: 'zoning', group: 'Site screening', label: 'Zoning (by category)', kind: 'bbox', minZoom: 13, url: SRC.zoning, outFields: 'Code,Name,Category', pane: 'zones' },
@@ -1367,54 +1367,58 @@
      from what the app queries; a new or swapped source needs its line here. Last updated is read live, once per page
      load, on first open: ArcGIS editingInfo or Socrata metadata via asOfMs, the ACS file's own build date, or "—"
      where a service reports none (DVRPC, FEMA, the locator, basemaps). */
+  /* Rows: [SRC key, dataset, created by, used for, link if not SRC]. "Created by" is what the source's own metadata
+     says (ArcGIS copyrightText, item credits or service description; Socrata attribution), checked Dec 2026. Where a
+     source names no creator, the row says so and gives who publishes it. */
+  const NOT_STATED = (pub) => `Not stated by the source; published by ${pub}`;
   const SOURCES = [
-    ['Montgomery County GIS', [
-      ['munis', 'Municipal boundaries', 'Municipality filter and profiles; clips regional layers to the county'],
-      ['parcels', 'Parcels', 'Site shapes, parcel IDs and acreage'],
-      ['assess', 'Assessment data', 'Publicly owned land (government and school land-use codes only)'],
-      ['address', 'Address points', 'Site addresses in the summary'],
-      ['geocoder', 'Composite address locator', 'Address and parcel search'],
-      ['landuse', 'Land Use 2025', 'Vacant land searched by Find Sites'],
-      ['zoning', 'Municipal zoning', 'Zoning category filter and estimated homes'],
-      ['sewer', 'Existing sewer service areas', 'Public sewer filter, flag and fit score'],
-      ['water', 'Existing water service areas', 'Public water filter, flag and fit score'],
-      ['streets', 'Street centerlines (911)', 'Distances by road and the ½-mile road shed'],
-      ['invested', 'County-invested affordable housing', 'Map layer and Within ½ Mile'],
-      ['schools', 'Schools', 'Map layer, Access and fit score'],
-      ['hospitals', 'Hospitals', 'Map layer, Access and fit score'],
-      ['clinics', "Doctors' offices and clinics", 'Map layer, Access and fit score (name and address only)'],
-      ['wic', 'SNAP or WIC retailers', 'WIC stores (the county\'s copy of the state list)'],
+    ['Montgomery County', [
+      ['munis', 'Municipal boundaries', 'Montgomery County GIS', 'Municipality filter and profiles; clips regional layers to the county'],
+      ['parcels', 'Parcels', 'Montgomery County GIS; line work originally created for the county by BAE Systems ADR', 'Site shapes, parcel IDs and acreage'],
+      ['assess', 'Assessment data', 'Montgomery County Board of Assessments; Montgomery County GIS', 'Publicly owned land (government and school land-use codes only)'],
+      ['address', 'Address points', 'Montgomery County GIS; Montgomery County Department of Public Safety', 'Site addresses in the summary'],
+      ['geocoder', 'Composite address locator', NOT_STATED('Montgomery County GIS'), 'Address and parcel search'],
+      ['landuse', 'Land Use 2025', 'Montgomery County GIS; Montgomery County Planning Commission; Delaware Valley Regional Planning Commission', 'Vacant land searched by Find Sites'],
+      ['zoning', 'Municipal zoning', 'Montgomery County GIS', 'Zoning category filter and estimated homes'],
+      ['sewer', 'Existing sewer service areas', NOT_STATED('Montgomery County'), 'Public sewer filter, flag and fit score'],
+      ['water', 'Existing water service areas', NOT_STATED('Montgomery County'), 'Public water filter, flag and fit score'],
+      ['streets', 'Street centerlines (911)', 'Montgomery County GIS; Montgomery County Department of Public Safety', 'Distances by road and the ½-mile road shed'],
+      ['invested', 'County-invested affordable housing', NOT_STATED('Montgomery County Health and Human Services'), 'Map layer and Within ½ Mile'],
+      ['schools', 'Schools', 'Montgomery County GIS', 'Map layer, Access and fit score'],
+      ['hospitals', 'Hospitals', 'Montgomery County GIS', 'Map layer, Access and fit score'],
+      ['clinics', "Doctors' offices and clinics", 'Esri Business Analyst (commercial data); published by Montgomery County Health and Human Services', 'Map layer, Access and fit score (name and address only)'],
+      ['wic', 'SNAP or WIC retailers', NOT_STATED('Montgomery County (a copy of the state WIC retailer list, Feb 2025)'), 'WIC stores'],
     ]],
     ['U.S. Department of Housing and Urban Development (HUD)', [
-      ['lihtc', 'Low-Income Housing Tax Credit properties', 'Map layer and Within ½ Mile'],
-      ['home', 'HOME Program activity', 'Map layer and Within ½ Mile'],
-      ['qct', 'Qualified Census Tracts, 2026', 'Filter, flag and fit score'],
-      ['dda', 'Difficult Development Areas, 2026', 'Filter, flag and fit score'],
-      ['oz', 'Opportunity Zones', 'Filter and flag'],
+      ['lihtc', 'Low-Income Housing Tax Credit properties', 'U.S. Department of Housing and Urban Development; U.S. Census Bureau', 'Map layer and Within ½ Mile'],
+      ['home', 'HOME Program activity', 'U.S. Department of Housing and Urban Development; U.S. Census Bureau', 'Map layer and Within ½ Mile'],
+      ['qct', 'Qualified Census Tracts, 2026', 'U.S. Department of Housing and Urban Development; U.S. Census Bureau', 'Filter, flag and fit score'],
+      ['dda', 'Difficult Development Areas, 2026', 'U.S. Department of Housing and Urban Development; U.S. Census Bureau', 'Filter, flag and fit score'],
+      ['oz', 'Opportunity Zones', 'U.S. Department of Housing and Urban Development', 'Filter and flag'],
     ]],
     ['Federal Emergency Management Agency (FEMA)', [
-      ['flood', 'National Flood Hazard Layer: flood hazard zones', 'Floodplain filter, flag and map layer'],
+      ['flood', 'National Flood Hazard Layer: flood hazard zones', 'Federal Emergency Management Agency', 'Floodplain filter, flag and map layer'],
     ]],
     ['U.S. Environmental Protection Agency (EPA)', [
-      ['brownfields', 'Brownfields (ACRES)', 'Map layer, flag and Within ½ Mile'],
+      ['brownfields', 'Brownfields (ACRES)', 'U.S. Environmental Protection Agency (Envirofacts)', 'Map layer, flag and Within ½ Mile'],
     ]],
     ['Delaware Valley Regional Planning Commission (DVRPC)', [
-      ['rail', 'Passenger rail stations', 'Rail filter, map layer, Access and fit score'],
-      ['bus', 'SEPTA transit routes', 'Bus routes map layer'],
-      ['busStops', 'SEPTA transit stops', 'Map layer, Access and fit score'],
+      ['rail', 'Passenger rail stations', 'Delaware Valley Regional Planning Commission', 'Rail filter, map layer, Access and fit score'],
+      ['bus', 'SEPTA transit routes, Spring 2026', 'SEPTA; republished by the Delaware Valley Regional Planning Commission', 'Bus routes map layer'],
+      ['busStops', 'SEPTA transit stops, Spring 2026', 'SEPTA; republished by the Delaware Valley Regional Planning Commission', 'Map layer, Access and fit score'],
     ]],
-    ['U.S. Department of Agriculture, Food and Nutrition Service', [
-      ['snap', 'SNAP retailer locations', 'Food stores layer, grocery stores, Access and fit score'],
+    ['U.S. Department of Agriculture (USDA)', [
+      ['snap', 'SNAP retailer locations', 'USDA Food and Nutrition Service', 'Food stores layer, grocery stores, Access and fit score'],
     ]],
-    ['Pennsylvania Department of Human Services', [
-      ['childcare', 'Certified child care providers', 'Map layer, Access and fit score', 'https://data.pa.gov/d/ajn5-kaxt'],
+    ['Commonwealth of Pennsylvania', [
+      ['childcare', 'Certified child care providers', 'Pennsylvania Department of Human Services', 'Map layer, Access and fit score', 'https://data.pa.gov/d/ajn5-kaxt'],
     ]],
     ['U.S. Census Bureau', [
-      ['acs', 'American Community Survey 5-year estimates, by tract', 'Census Tract section and map layer', 'https://www.census.gov/programs-surveys/acs'],
+      ['acs', 'American Community Survey 5-year estimates (2020–2024), by tract', 'U.S. Census Bureau', 'Census Tract section and map layer', 'https://www.census.gov/programs-surveys/acs'],
     ]],
     ['Basemaps', [
-      [null, 'OpenFreeMap (OpenMapTiles, OpenStreetMap)', 'Street basemap', 'https://openfreemap.org'],
-      [null, 'PEMA 2021–2023 aerial imagery, via PASDA', 'Aerial imagery', 'https://www.pasda.psu.edu'],
+      [null, 'Street basemap tiles', 'OpenStreetMap contributors; OpenMapTiles; served by OpenFreeMap', 'Street basemap', 'https://openfreemap.org'],
+      [null, 'Aerial imagery, 2021–2023', 'Pennsylvania Emergency Management Agency (PEMA); served by PASDA', 'Aerial imagery', 'https://www.pasda.psu.edu'],
     ]],
   ];
   const fullDate = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -1427,11 +1431,11 @@
   function buildSources() {
     sourcesBuilt = true;
     $('#sources-body').innerHTML = '<p>Everything is read live from these public services when the app needs it, except the ACS table, '
-      + 'which is built from the Census API once a year. <strong>Last updated</strong> is the date each source reports for its last edit.</p>'
+      + 'which is built from the Census API once a year. <strong>Created by</strong> is who the source\'s own metadata credits; <strong>Last updated</strong> is the date it reports for its last edit.</p>'
       + SOURCES.map(([pub, rows]) => `<table class="stats sources"><caption>${esc(pub)}</caption>`
-        + '<thead><tr><th scope="col">Dataset</th><th scope="col">Used for</th><th scope="col" class="n">Last updated</th></tr></thead><tbody>'
-        + rows.map(([k, name, use, url]) => `<tr><th scope="row"><a href="${esc(url || SRC[k])}" target="_blank" rel="noopener">${esc(name)}</a></th>`
-          + `<td>${esc(use)}</td><td class="n" data-src="${k || ''}">${k ? 'Checking…' : '—'}</td></tr>`).join('')
+        + '<thead><tr><th scope="col">Dataset</th><th scope="col">Created by</th><th scope="col">Used for</th><th scope="col" class="n">Last updated</th></tr></thead><tbody>'
+        + rows.map(([k, name, by, use, url]) => `<tr><th scope="row"><a href="${esc(url || SRC[k])}" target="_blank" rel="noopener">${esc(name)}</a></th>`
+          + `<td${by.startsWith('Not stated') ? ' class="unstated"' : ''}>${esc(by)}</td><td>${esc(use)}</td><td class="n" data-src="${k || ''}">${k ? 'Checking…' : '—'}</td></tr>`).join('')
         + '</tbody></table>').join('')
       + '<p class="note-card">' + icon('info') + '<span>A dash means the source does not report an edit date. Dates are when the data last changed '
       + 'at its source, not when this app last read it.</span></p>';

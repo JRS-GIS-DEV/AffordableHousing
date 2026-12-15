@@ -46,10 +46,11 @@ html, body { height: 100%; margin: 0; }
 .method-win table.stats { margin-top: 0.5rem; }
 .method-win tfoot th, .method-win tfoot td { font-weight: 700; border-bottom: 0; }
 .header-btn + .header-btn { margin-left: 0.5rem; }
-/* Data Sources window: wider than the method window, for three columns */
-.sources-win { width: min(48rem, calc(100vw - 2rem)); overflow-y: auto; }
+/* Data Sources window: wider than the method window, for four columns */
+.sources-win { width: min(62rem, calc(100vw - 2rem)); overflow-y: auto; }
 table.sources { table-layout: fixed; }
-table.sources th[scope="row"] { width: 40%; font-weight: 500; }
+table.sources th[scope="row"] { width: 27%; font-weight: 500; }
+table.sources td.unstated { color: #41505a; font-style: italic; }   /* no creator in the source's metadata; 8.3:1 on the white table */
 table.sources td.n, table.sources th.n { width: 7.5rem; white-space: nowrap; }
 table.sources a { color: var(--cobalt); text-underline-offset: 2px; }
 .app-logo { height: 4.2rem; width: auto; flex: none; }
