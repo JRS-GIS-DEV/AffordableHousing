@@ -46,6 +46,14 @@ html, body { height: 100%; margin: 0; }
 .method-win table.stats { margin-top: 0.5rem; }
 .method-win tfoot th, .method-win tfoot td { font-weight: 700; border-bottom: 0; }
 .header-btn + .header-btn { margin-left: 0.5rem; }
+/* How to Use window: scrolls when it is taller than the screen */
+.help-win { width: min(42rem, calc(100vw - 2rem)); overflow-y: auto; }
+.help-body { font-size: 0.85rem; line-height: 1.45; }
+.help-body h3 { display: flex; align-items: center; gap: 0.5rem; margin: 1rem 0 0.3rem; padding-top: 0.75rem; border-top: 1px solid var(--line);
+  font-size: 0.95rem; color: var(--strip-ink); }
+.help-body h3 .ico { width: 1.2rem; height: 1.2rem; flex: none; }
+.help-body ol, .help-body ul { margin: 0.3rem 0; padding-left: 1.3rem; }
+.help-body li { margin: 0.3rem 0; }
 /* Data Sources window: wider than the method window, for four columns */
 .sources-win { width: min(62rem, calc(100vw - 2rem)); overflow-y: auto; }
 table.sources { table-layout: fixed; }
@@ -292,7 +300,6 @@ input[type="checkbox"] { accent-color: var(--cobalt); width: 1rem; height: 1rem;
 .flag { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.76rem; font-weight: 700; padding: 0.2rem 0.65rem; border-radius: 999px; border: 1.5px solid; }
 .flag.yes { background: var(--cobalt-tint); border-color: var(--cobalt); color: var(--cobalt); }
 .flag.yes::before { content: ""; width: 0.28rem; height: 0.55rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-0.08rem); }
-.flag.no { background: transparent; border-color: rgba(3, 66, 92, 0.3); color: var(--ink-muted); font-weight: 500; }
 .flag.warn { background: #fde7d9; border-color: #8a2b0e; color: #8a2b0e; }
 .flag .ico { width: 0.95rem; height: 0.95rem; }
 /* ===== Within ½ Mile ===== */
@@ -301,15 +308,6 @@ input[type="checkbox"] { accent-color: var(--cobalt); width: 1rem; height: 1rem;
 .near-h .h-tile { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 7px; background: var(--cobalt-tint); color: #03425c; }
 .near-h .h-tile .ico { width: 1.1rem; height: 1.1rem; }
 .pill { padding: 0.1rem 0.5rem; border-radius: 6px; background: var(--cobalt-tint); color: #03425c; font-size: 0.75rem; font-weight: 500; }
-/* Shed switch: a real checkbox (role="switch"), hidden over a drawn track. Off: an ink-muted outline (6.6:1);
-   on: a strip-ink track (Cobalt light 8.6:1, Frost dark 11:1) with a panel-coloured knob. */
-.switch { position: relative; display: flex; align-items: center; gap: 0.55rem; margin: 0.25rem 0 0.7rem; font-size: 0.85rem; color: var(--ink); cursor: pointer; }
-.switch input { position: absolute; left: 0; width: 2.4rem; height: 1.35rem; margin: 0; opacity: 0; cursor: pointer; }
-.switch-track { flex: none; position: relative; width: 2.4rem; height: 1.35rem; box-sizing: border-box; border: 2px solid var(--ink-muted); border-radius: 999px; transition: background 0.15s, border-color 0.15s; }
-.switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.35rem - 8px); height: calc(1.35rem - 8px); border-radius: 50%; background: var(--ink-muted); transition: transform 0.15s; }
-.switch input:checked + .switch-track { background: var(--strip-ink); border-color: var(--strip-ink); }
-.switch input:checked + .switch-track::after { background: var(--panel); transform: translateX(1.05rem); }
-.switch input:focus-visible + .switch-track { outline: 3px solid #fab223; outline-offset: 2px; }
 /* Search box */
 .near-search { position: relative; margin: 0 0 0.6rem; }
 .near-search .ico { position: absolute; left: 0.6rem; top: 50%; width: 1rem; height: 1rem; transform: translateY(-50%); color: var(--ink-muted); pointer-events: none; }
@@ -319,7 +317,7 @@ input[type="checkbox"] { accent-color: var(--cobalt); width: 1rem; height: 1rem;
 /* Groups: one card each. A chevron, the layer's map symbol, the label, and a count pill in the layer's tint.
    Pills and distance chips keep dark ink in both themes: 12.6:1 or better on every tint. */
 .acc-list { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; display: grid; gap: 0.55rem; }
-.acc { --tint: var(--cobalt-tint); border: 1px solid var(--line); border-radius: 10px; background: var(--hover); padding: 0.15rem 0.45rem; }
+.acc { --tint: var(--cobalt-tint); border: 1px solid var(--line); border-radius: 10px; background: var(--hover); padding: 0.1rem 0.4rem; }
 .acc[data-cat="home"] { --tint: #e7dcee; }          /* HOME purple 18% */
 .acc[data-cat="invested"] { --tint: #d7dcda; }      /* Evergreen 18% */
 .acc[data-cat="brownfields"] { --tint: #eae1d1; }   /* brownfield brown 18% */
@@ -335,45 +333,44 @@ div.acc-head::before { content: ""; }
 .acc-sym svg { display: block; }
 .acc-n { padding: 0.1rem 0.5rem; border-radius: 6px; background: var(--tint); color: #0b1b24; font-size: 0.78rem; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .acc-sub { grid-column: 3 / -1; color: var(--ink-muted); font-size: 0.8rem; font-weight: 400; }
-.acc-body { list-style: none; margin: 0 0 0.45rem; padding: 0; display: grid; gap: 0.4rem; }
+.acc-body { list-style: none; margin: 0 0 0.4rem; padding: 0; display: grid; gap: 0.3rem; }
 .acc-body[hidden] { display: none; }
-/* Places: cards when they have a second line (units), compact rows when not. A bullet, the name, the distance chip,
-   and a pin button that shows on hover or focus (always, where there's no hover). */
-.place { display: flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0.2rem; border-radius: 6px; }
+/* Places: a box each, no bullets. The name, a second line (units) where the group has one, the distance chip, and
+   a pin button. Brownfields have no second line, so the chip follows the name. */
+.place { display: flex; align-items: center; gap: 0.4rem; padding: 0.2rem 0.2rem 0.2rem 0.55rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .place[hidden] { display: none; }
-.place.card { padding: 0.45rem 0.4rem 0.45rem 0.6rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-.place-main { position: relative; flex: 1; min-width: 0; padding-left: 0.9rem; line-height: 1.4; color: var(--ink-muted); }
-.place-main::before { content: ""; position: absolute; left: 0.15rem; top: calc(0.7em - 0.15rem); width: 0.3rem; height: 0.3rem; border-radius: 50%; background: var(--ink-muted); }   /* centred on the first line */
-.place-name { color: var(--ink); font-weight: 500; }
-.place.card .place-name { display: block; }
-.place-sub { display: block; margin-top: 0.15rem; font-size: 0.8rem; }
+.place-main { flex: 1; min-width: 0; line-height: 1.35; color: var(--ink-muted); }
+.place-name { color: var(--ink); font-weight: 500; margin-right: 0.3rem; }
+.place-sub { display: block; margin-top: 0.1rem; font-size: 0.8rem; }
 .mi { display: inline-block; padding: 0 0.4rem; border-radius: 5px; background: var(--tint); color: #0b1b24; font-size: 0.8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.place-go { flex: none; display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem; padding: 0; border: 0; border-radius: 6px;
-  background: none; color: var(--ink-muted); cursor: pointer; opacity: 0; }
-.place-go .ico { width: 1.1rem; height: 1.1rem; }
-.place:hover .place-go, .place-go:focus-visible { opacity: 1; }
+.place-go { flex: none; display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--ink-muted); cursor: pointer; }
+.place-go .ico { width: 1.45rem; height: 1.45rem; }
 .place-go:hover { background: var(--hover); color: var(--ink); }
 .place-go:focus-visible { outline: 2px solid #fab223; outline-offset: 1px; }
-@media (hover: none) { .place-go { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { button.acc-head::before, .switch-track, .switch-track::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { button.acc-head::before { transition: none; } }
 /* Shed points blink three times at 1 per second (well under the 3-per-second flash limit), with a Marigold glow.
    The svg animates, not the marker, whose transform Leaflet uses for position. Reduced motion: a steady glow. */
 .shed-pt.blink svg { animation: shed-blink 1s ease-in-out 3; filter: drop-shadow(0 0 2px #fab223) drop-shadow(0 0 4px #fab223); }
 @keyframes shed-blink { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.25; transform: scale(1.5); } }
 @media (prefers-reduced-motion: reduce) { .shed-pt.blink svg { animation: none; } }
-/* Access counts, each with its list on hover or focus. Cobalt ground, white ink 10:1. The list spans the
-   whole row (back over the 7.5rem label column and its 0.75rem gap), one place per line. */
-.access-sub { margin: 0 0 0.3rem; font-weight: 600; }
-.summary dd { position: relative; }
-.near-tip { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
-.near-tip:focus-visible { outline: 2px solid #fab223; outline-offset: 2px; border-radius: 3px; }
-.near-pop { display: none; position: absolute; left: -8.25rem; right: 0; top: 100%; z-index: 20; margin-top: 2px; padding: 0.4rem 0.6rem;
-  background: #03425c; color: #fff; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); font-size: 0.78rem; font-weight: 400; cursor: auto; }
-.near-pop ul { margin: 0; padding-left: 1rem; }
-.near-pop li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.near-pop .hint-inline { color: #d6e6ec; font-size: inherit; }
-.near-tip:hover .near-pop, .near-tip:focus .near-pop { display: block; }
-.near-tip.tip-off .near-pop { display: none; }
+/* Access: label at the left, count at the right, a rule between rows. A row with any places is a button, the
+   whole row wide, that blinks them on the map. Census Tract rows take the same layout. */
+.access-list { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+.access-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; width: 100%; box-sizing: border-box;
+  margin: 0; padding: 0.3rem 0.25rem; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; }
+.access-label { color: var(--ink-muted); }
+.access-n { font-weight: 500; font-variant-numeric: tabular-nums; }
+button.access-row { cursor: pointer; }
+button.access-row:hover { background: var(--hover); }
+button.access-row:hover .access-label { color: var(--ink); }
+button.access-row .access-n { color: var(--strip-ink); font-weight: 700; }   /* Cobalt light, Frost dark */
+button.access-row:focus-visible { outline: 2px solid #fab223; outline-offset: -2px; border-radius: 3px; }
+.summary .sum-census dl { grid-template-columns: minmax(0, 1fr) auto; gap: 0; }
+.sum-census :is(dt, dd) { padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
+.sum-census dd { text-align: right; font-variant-numeric: tabular-nums; padding-left: 0.75rem; }
+/* Site details: two lists, one under the other, or side by side at double width. */
+.sum-a > dl + dl { margin-top: 0.35rem; }
 .loading { color: var(--ink-muted); font-style: italic; }
 
 /* ===== Sites found and the municipality profile ===== */
@@ -469,7 +466,8 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
    The summary doubles in width and Sites Found folds to a strip on the right; the strip's button opens the list
    again. At double width the summary is two columns: the place list beside everything else. Screens only. */
 .results .results-expand, #results-collapse { display: none; }
-.sum-a { grid-area: a; } .sum-near { grid-area: near; } .sum-b { grid-area: b; }
+.sum-a { grid-area: a; } .sum-flags { grid-area: flags; } .sum-access { grid-area: access; } .sum-census { grid-area: census; }
+.sum-near { grid-area: near; } .sum-note { grid-area: note; }
 @media screen and (min-width: 821px) {
   .app.reviewing { grid-template-columns: 40rem minmax(0, 1fr) 20rem; }
   .app.reviewing:not(.list-open) { grid-template-columns: 40rem minmax(0, 1fr) 2.75rem; }
@@ -480,9 +478,12 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
   .app.reviewing:not(.list-open) .results .results-expand:hover { background: var(--cobalt-tint); }
   .results-expand > span { writing-mode: vertical-rl; white-space: nowrap; }
   .results-expand .ico { flex: none; width: 1.1rem; height: 1.1rem; }
-  .app.reviewing .sum-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "a near" "b near";
+  /* Details and chips across the top, Access beside Census Tract, then Within ½ Mile and the note full width. */
+  .app.reviewing .sum-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "a a" "flags flags" "access census" "near near" "note note";
     column-gap: 1.5rem; align-items: start; }
-  .app.reviewing .sum-near > h3:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .app.reviewing .sum-a { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+  .app.reviewing .sum-a > dl + dl { margin-top: 0; }
 }
 
 /* ===== Narrower screens ===== */
@@ -516,7 +517,7 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
   .map-wrap { height: auto; }
   #map { position: relative; height: 5.2in; }
   .leaflet-control-container .leaflet-control-zoom, .side, .result-tools, .summary-nav, .card-tools, .sort, .map-tools, .layers-win,
-  .empty-state, .summary.is-empty, .header-btn, .switch, .near-search, .place-go { display: none !important; }
+  .empty-state, .summary.is-empty, .header-btn, .near-search, .place-go { display: none !important; }
   .on-cobalt { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .col-body { overflow: visible; }
   body.print-summary .results { display: none; }

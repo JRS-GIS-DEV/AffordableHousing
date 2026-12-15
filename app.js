@@ -973,8 +973,9 @@
     L.geoJSON(geom, { pane: 'highlight', interactive: false, style: { color: C.marigold, weight: 7, opacity: 0.9, fill: false } }).addTo(highlight);
     L.geoJSON(geom, { pane: 'highlight', interactive: false, style: { color: C.cobalt, weight: 2.5, fill: true, fillColor: C.marigold, fillOpacity: 0.15 } }).addTo(highlight);
   }
-  function flag(on, yes, no, warn) {
-    return `<li class="flag ${on ? (warn ? 'warn' : 'yes') : 'no'}">${on && warn ? icon('warning') : ''}${esc(on ? yes : no)}</li>`;
+  /* A summary chip, shown only when it applies. */
+  function flag(on, label, warn) {
+    return on ? `<li class="flag ${warn ? 'warn' : 'yes'}">${warn ? icon('warning') : ''}${esc(label)}</li>` : '';
   }
   const settled = (r) => (r.status === 'fulfilled' ? r.value : null);
   /* The summary's Access section, counted within ½ mile: data source, label, how to name each one in the hover list. */
@@ -1027,6 +1028,26 @@
       clearTimeout(m._blinkT);
       m._blinkT = setTimeout(() => { el.classList.remove('blink'); m.setZIndexOffset(500); }, 3100);
     }
+  }
+  /* Access places blink like the accordion's: drawn into the shed on first click, with their layer's symbol. */
+  let accessFs = {};
+  const STORE_SYM = { shape: 'cart', fill: C.evergreen, stroke: '#ffffff', size: 20 };
+  const ACCESS_SYM = { rail: byId.rail, busStops: { shape: 'circle', fill: BUS, stroke: '#ffffff', size: 12 }, schools: byId.schools,
+    grocery: STORE_SYM, snap: STORE_SYM, wic: STORE_SYM, childcare: byId.childcare, medical: byId.hospitals };
+  const placeName = (p) => p.station || p.name || p.Name || p.Store_Name || p.facility_name || p.CONAME || '';
+  function blinkAccess(k) {
+    const fs = accessFs[k], key = 'acc:' + k;
+    if (!fs || !fs.length) return;
+    if (!shedPts[key]) {
+      const sym = ACCESS_SYM[k], sz = sym.size || 18, fmt = ACCESS.find((a) => a[0] === k)[2];
+      const ic = L.divIcon({ className: 'pt-icon shed-pt', html: shapeSvg(sym.shape, sym.fill, sym.stroke || '#ffffff', sz), iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] });
+      shedPts[key] = fs.map(([f, d]) => {
+        const [lng, lat] = f.geometry.coordinates;
+        return L.marker([lat, lng], { icon: ic, title: String(placeName(f.properties)), zIndexOffset: 500 })
+          .bindPopup(`<h4>${fmt(f.properties)}</h4><p>${num(d, 2)} mi by road</p>`).addTo(shed);
+      });
+    }
+    blink(key);
   }
   function fitClear(bounds) { map.fitBounds(bounds, { maxZoom: 18, padding: [20, 20] }); }
   /* With a shed on the map, every Amenities layer comes on. Start Over turns off only those the shed turned on;
@@ -1169,13 +1190,13 @@
       ['Flood zone', floodR.status === 'fulfilled' ? (fz ? `Zone ${esc(fz.properties.FLD_ZONE)}${inSfha ? ' — in the 100-year floodplain' : ''}` : 'No mapped flood hazard') : 'FEMA did not respond'],
     ];
     const flags = [
-      flag(oz, 'Opportunity Zone', 'Not in an OZ'),
-      flag(qct, 'Qualified Census Tract', 'Not in a QCT'),
-      flag(dda, 'Difficult Development Area', 'Not in a DDA'),
-      sewer ? flag(sewer.features.length > 0, 'Public sewer', 'No public sewer') : '',
-      water ? flag(water.features.length > 0, 'Public water', 'No public water') : '',
-      flag(inSfha, '100-year floodplain', 'Outside floodplain', true),
-      nBf ? flag(nBf.length > 0, `Brownfield within ½ mi (${nBf.length})`, 'No brownfield within ½ mi', true) : '',
+      flag(oz, 'Opportunity Zone'),
+      flag(qct, 'Qualified Census Tract'),
+      flag(dda, 'Difficult Development Area'),
+      flag(sewer && sewer.features.length > 0, 'Public sewer'),
+      flag(water && water.features.length > 0, 'Public water'),
+      flag(inSfha, '100-year floodplain', true),
+      flag(nBf && nBf.length > 0, `Brownfield within ½ mi (${nBf && nBf.length})`, true),
     ].join('');
     /* Within ½ Mile: one card per layer, open when it has places. A group with nothing in it can't open.
        Each place has a pin button that opens it on the map; data-i is its index in shedPts[k]. */
@@ -1188,43 +1209,42 @@
       const places = fs.map(([f, d], i) => {
         const p = f.properties, nm = esc(name(p) || def.label), mi = `<span class="mi">${num(d, 2)} mi</span>`;
         const main = sub ? `<span class="place-name">${nm}</span><span class="place-sub">${esc(sub(p))} · ${mi}</span>`
-          : `<span class="place-name">${nm}</span> · ${mi}`;
-        return `<li class="place${sub ? ' card' : ''}"><span class="place-main">${main}</span>`
+          : `<span class="place-name">${nm}</span> ${mi}`;
+        return `<li class="place"><span class="place-main">${main}</span>`
           + `<button type="button" class="place-go" data-cat="${k}" data-i="${i}" aria-label="Show ${nm} on the map" title="Show on the map">${icon('pin')}</button></li>`;
       }).join('');
       return `<li class="acc" data-cat="${k}"><h4><button type="button" class="acc-head" aria-expanded="true" aria-controls="acc-${k}" data-cat="${k}">${head}</button></h4>`
         + `<ul class="acc-body" id="acc-${k}">${places}</ul></li>`;
     }).join('');
     const nPlaces = groups.reduce((s, g) => s + (g.fs ? g.fs.length : 0), 0);
-    /* Access: how many are within ½ mile. Hovering or focusing a count lists them, one per line, nearest first. */
-    const access = ACCESS.map(([k, label, fmt]) => {
+    /* Access: how many are within ½ mile. A row with any is a button, the whole row wide, that blinks them on the map. */
+    accessFs = {};
+    const access = ACCESS.map(([k, label]) => {
       const fs = near(k);
-      if (!fs) return [label, 'Unavailable'];
-      if (!fs.length) return [label, '0'];
-      const MAX = 15, more = fs.length - MAX;
-      const items = fs.slice(0, MAX).map(([f, d]) => `<li>${fmt(f.properties)} — ${num(d, 2)} mi</li>`).join('')
-        + (more > 0 ? `<li>and ${num(more)} more</li>` : '');
-      return [label, `<span class="near-tip" tabindex="0" aria-describedby="near-${k}">${num(fs.length)}`
-        + `<span class="near-pop" role="tooltip" id="near-${k}"><ul>${items}</ul></span></span>`];
-    });
+      accessFs[k] = fs;
+      const n = fs ? num(fs.length) : 'Unavailable', inner = `<span class="access-label">${esc(label)}</span><span class="access-n">${n}</span>`;
+      return fs && fs.length
+        ? `<li><button type="button" class="access-row" data-acc="${k}" aria-label="${esc(label)}, ${n}, show on the map">${inner}</button></li>`
+        : `<li class="access-row">${inner}</li>`;
+    }).join('');
     const t = tract && tract.properties;
     const acsRows = t ? [['Median household income', usd(t.medIncome)], ['Median gross rent', usd(t.medRent)],
       ['Renter households', `${num(t.renterHH)} (${t.renterPct == null ? '—' : t.renterPct + '%'} of homes)`],
       ['Renters paying 30%+', t.rentBurdenPct == null ? '—' : t.rentBurdenPct + '%'], ['Renters paying 50%+', t.severeBurdenPct == null ? '—' : t.severeBurdenPct + '%']] : [];
     const dl = (rs) => `<dl>${rs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
-    /* Three groups: one column in order, or at double width the place list beside the rest (styles.css). */
-    body.innerHTML = '<div class="sum-grid"><div class="sum-a">' + dl(rows) + `<ul class="flags" aria-label="Site flags">${flags}</ul></div>`
+    /* One column in order; at double width, Access and Census Tract side by side and the rest full width (styles.css). */
+    body.innerHTML = '<div class="sum-grid"><div class="sum-a">' + dl(rows.slice(0, 4)) + dl(rows.slice(4)) + '</div>'
+      + (flags ? `<ul class="flags sum-flags" aria-label="Site flags">${flags}</ul>` : '')
+      + `<div class="sum-access"><h3>${icon('car')} Access <span class="hint-inline">(within ½ mile)</span></h3><ul class="access-list">${access}</ul></div>`
+      + (t ? `<div class="sum-census"><h3>${icon('bars')} Census Tract ${esc(t.tract)} <span class="hint-inline">(ACS 5-year)</span></h3>${dl(acsRows)}</div>` : '')
       + `<div class="sum-near"><h3 class="near-h"><span class="h-tile">${icon('pin')}</span> Within ½ Mile <span class="pill">by road</span></h3>`
-      + (route ? `<label class="switch"><input type="checkbox" role="switch" id="shed-show" checked><span class="switch-track" aria-hidden="true"></span> Show ½-mile road shed on map</label>`
-        : '<p class="hint">The county street service did not respond, so distances by road are unavailable.</p>')
+      + (route ? '' : '<p class="hint">The county street service did not respond, so distances by road are unavailable.</p>')
       + (nPlaces ? `<div class="near-search">${icon('search')}<input type="search" id="near-q" autocomplete="off" spellcheck="false"`
         + ` placeholder="Search places by name…" aria-label="Search places within ½ mile" aria-controls="near-list" aria-describedby="near-status"></div>`
         + '<p id="near-status" class="sr-only" aria-live="polite"></p>' : '')
       + `<ul class="acc-list" id="near-list">${accHtml}</ul></div>`
-      + `<div class="sum-b"><h3>${icon('car')} Access</h3><p class="hint access-sub">Within ½ Mile</p>${dl(access)}`
-      + (t ? `<h3>${icon('bars')} Census Tract ${esc(t.tract)} <span class="hint-inline">(ACS 5-year)</span></h3>${dl(acsRows)}` : '')
-      + '<p class="note-card">' + icon('info') + '<span>Flags are tested at a point inside the parcel. Distances run along the county street centerline, from where the site and each place meet their nearest road, leaving out limited-access highways and ramps. Confirm zoning and flood status with the municipality and FEMA before any decision.</span></p>'
+      + '<div class="sum-note"><p class="note-card">' + icon('info') + '<span>Flags are tested at a point inside the parcel. Distances run along the county street centerline, from where the site and each place meet their nearest road, leaving out limited-access highways and ramps. Confirm zoning and flood status with the municipality and FEMA before any decision.</span></p>'
       + `<div class="result-tools"><button type="button" id="summary-print">${icon('print')} Print Summary</button></div></div></div>`;
     $('#summary-print').addEventListener('click', () => printPage(true));
     if (route) {
@@ -1232,19 +1252,18 @@
       drawShed(shape, groups);
       if (shape) fitClear(L.geoJSON(shape).getBounds());
       shedLayersOn();
-      $('#shed-show').addEventListener('change', (e) => { if (e.target.checked) shed.addTo(map); else map.removeLayer(shed); });
     }
   }
   map.on('click', (e) => siteSummary(e.latlng));
   /* Within ½ Mile: opening a group lists it and blinks its points on the map; a place's pin button pans to it and
-     opens its popup. Either shows the shed if it was off. */
-  const shedShow = () => { const box = $('#shed-show'); if (box && !box.checked) { box.checked = true; shed.addTo(map); } };
+     opens its popup. */
   $('#summary-body').addEventListener('click', (e) => {
+    const acc = e.target.closest('button.access-row');
+    if (acc) { blinkAccess(acc.dataset.acc); return; }
     const go = e.target.closest('button.place-go');
     if (go) {
       const m = (shedPts[go.dataset.cat] || [])[+go.dataset.i];
       if (!m) return;
-      shedShow();
       map.panTo(m.getLatLng());
       m.openPopup();
       return;
@@ -1255,7 +1274,6 @@
     b.setAttribute('aria-expanded', String(open));
     document.getElementById(b.getAttribute('aria-controls')).hidden = !open;
     if (!open) return;
-    shedShow();
     blink(b.dataset.cat);
   });
   /* Within ½ Mile search: hides places whose name doesn't contain the text, and counts what's left in each group
@@ -1278,10 +1296,6 @@
     }
     $('#near-status').textContent = q ? `${num(shown)} ${shown === 1 ? 'place matches' : 'places match'}` : '';
   });
-  /* Escape hides an open Access list (WCAG 1.4.13); it comes back on the next hover or focus. */
-  $('#summary-body').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.matches('.near-tip')) e.target.classList.add('tip-off'); });
-  $('#summary-body').addEventListener('focusout', (e) => { if (e.target.matches('.near-tip')) e.target.classList.remove('tip-off'); });
-  $('#summary-body').addEventListener('mouseout', (e) => { const t = e.target.closest('.near-tip'); if (t && !t.contains(e.relatedTarget)) t.classList.remove('tip-off'); });
   $('#summary-close').addEventListener('click', closeSummary);
   /* Start Over: filters back to their defaults, Sites Found emptied, the summary and shed gone, the county in view. */
   $('#summary-restart').addEventListener('click', () => {
@@ -1520,6 +1534,9 @@
       updatedOf(td.dataset.src).then((ms) => { td.textContent = ms == null ? '—' : fullDate(ms); }, () => { td.textContent = 'Unavailable'; });
     }
   }
+  const helpWin = $('#help-win');
+  $('#help-btn').addEventListener('click', () => helpWin.showModal());
+  $('#help-close').addEventListener('click', () => helpWin.close());
   const sourcesWin = $('#sources-win');
   $('#sources-btn').addEventListener('click', () => { if (!sourcesBuilt) buildSources(); sourcesWin.showModal(); });
   $('#sources-close').addEventListener('click', () => sourcesWin.close());
@@ -1672,18 +1689,10 @@
   function renderResults(out, q) {
     const host = $('#find-results');
     const total = out.reduce((a, s) => a + s.acres, 0);
-    const homes = out.reduce((a, s) => a + (s.homes || 0), 0);
-    const byMuni = new Map();
-    for (const s of out) {
-      const m = byMuni.get(s.muni) || { n: 0, ac: 0, homes: 0 };
-      m.n++; m.ac += s.acres; m.homes += s.homes || 0; byMuni.set(s.muni, m);
-    }
     const sortBtn = (k, label) => `<button type="button" data-sort="${k}" aria-pressed="${resultSort === k}">${label}</button>`;
     pager = null; drawPager();   // a new search ends stepping through the old list
     host.innerHTML = `<div class="kpis"><div class="kpi"><b>${num(out.length)}</b><span>Vacant Sites</span></div>`
-      + `<div class="kpi"><b>${num(total, 1)}</b><span>Total Acres</span></div>`
-      + `<div class="kpi"><b>${num(homes)}</b><span>Est. Homes</span></div>`
-      + `<div class="kpi"><b>${num(byMuni.size)}</b><span>Municipalities</span></div></div>`
+      + `<div class="kpi"><b>${num(total, 1)}</b><span>Total Acres</span></div></div>`
       + `<p class="status"><strong>${num(out.length)} sites</strong> match: ${esc(describeFilter(q))}</p>`
       + `<div class="result-tools"><button type="button" class="primary" id="r-csv">${icon('download')} Export CSV</button><button type="button" id="r-print">${icon('print')} Print Results</button></div>`
       + (out.length ? `<div class="list-head"><h3 class="sub" id="r-list-title"></h3><div class="sort" role="group" aria-label="Sort sites">${sortBtn('score', 'Best fit')}${sortBtn('acres', 'Largest')}</div></div>`
