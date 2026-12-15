@@ -1,3 +1,4 @@
 .env
 node_modules/
 scripts/trace/out/
+scripts/trace/out-datasets/

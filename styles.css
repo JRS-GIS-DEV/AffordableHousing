@@ -37,11 +37,11 @@ html, body { height: 100%; margin: 0; }
 .header-btn:hover { background: rgba(255, 255, 255, 0.12); }
 .header-btn:focus-visible { outline: 3px solid #fab223; outline-offset: 2px; }
 .header-btn .ico { width: 1.25rem; height: 1.25rem; }
-/* Every pop-up opens at the top right of the window, just under the banner: these windows, the layer window and
-   the map's popups (app.js docks them). */
+/* The header buttons' windows (How to Use, Data Sources, Fit Score Method) open in the middle of the screen. The layer
+   window and the map's popups (app.js docks them) open at the top right, just under the banner. */
 :root { --popup-top: calc(var(--header-height) + 0.75rem); --popup-right: 0.75rem; }
-.method-win { margin: var(--popup-top) var(--popup-right) auto auto;
-  width: min(36rem, calc(100vw - 2rem)); max-height: calc(100vh - var(--popup-top) - 0.75rem); padding: 0.9rem 1.1rem 1rem; box-sizing: border-box;
+.method-win { margin: auto;
+  width: min(36rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 0.9rem 1.1rem 1rem; box-sizing: border-box;
   border: 2px solid var(--cobalt); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3); }
 .method-win::backdrop { background: rgba(2, 31, 45, 0.45); }
 .method-win h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 1.05rem; color: var(--strip-ink); }
@@ -58,13 +58,71 @@ html, body { height: 100%; margin: 0; }
 .help-body h3 .ico { width: 1.2rem; height: 1.2rem; flex: none; }
 .help-body ol, .help-body ul { margin: 0.3rem 0; padding-left: 1.3rem; }
 .help-body li { margin: 0.3rem 0; }
-/* Data Sources window: wider than the method window, for four columns */
-.sources-win { width: min(62rem, calc(100vw - 2rem)); overflow-y: auto; }
-table.sources { table-layout: fixed; }
-table.sources th[scope="row"] { width: 27%; font-weight: 500; }
-table.sources td.unstated { color: #41505a; font-style: italic; }   /* no creator in the source's metadata; 8.3:1 on the white table */
-table.sources td.n, table.sources th.n { width: 7.5rem; white-space: nowrap; }
-table.sources a { color: var(--cobalt); text-underline-offset: 2px; }
+/* Data Sources window: a header with a dataset count, a Frost banner, search and category tabs, then one card-like
+   table per publisher with sortable columns, a traced icon per dataset (assets/dataset-icons.svg) and date pills. */
+.sources-win { width: min(66rem, calc(100vw - 2rem)); overflow-y: auto; padding: 0; }
+.sources-win > .card-head { position: sticky; top: 0; z-index: 2; padding: 0.85rem 1.25rem; border-bottom: 1px solid var(--line);
+  background: var(--card); }
+.sources-win h2 { font-size: 1.25rem; gap: 0.6rem; }
+.sources-win h2 > .ico { width: 1.5rem; height: 1.5rem; }
+.ds-badge { margin-left: 0.25rem; padding: 0.1rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
+  color: var(--ink-muted); font-size: 0.75rem; font-weight: 500; }
+.ds-badge:empty { display: none; }
+#sources-close { width: 2.25rem; height: 2.25rem; border-radius: 50%; }
+#sources-body { padding: 1rem 1.25rem 1.1rem; }
+.sources-win p.ds-banner { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0 0 1rem; padding: 0.75rem 0.9rem; border: 1px solid #a9dcd6;
+  border-radius: 8px; background: var(--frost-tint); color: var(--ink); font-size: 0.82rem; }   /* ink 15:1 on the Frost tint */
+.ds-banner .ico { flex: none; width: 1.2rem; height: 1.2rem; color: var(--cobalt); }
+.ds-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem; margin-bottom: 1.1rem; }
+.ds-search { position: relative; flex: 1 1 16rem; }
+.ds-search .ico { position: absolute; left: 0.7rem; top: 50%; width: 1rem; height: 1rem; transform: translateY(-50%); color: var(--ink-muted); pointer-events: none; }
+.ds-search input { width: 100%; box-sizing: border-box; padding: 0.55rem 0.7rem 0.55rem 2.2rem; font-size: 0.85rem; color: var(--ink);
+  background: var(--panel); border: 1.5px solid rgba(3, 66, 92, 0.5); border-radius: 8px; }   /* the border 3.4:1, as the side panel's inputs */
+.ds-search input::placeholder { color: var(--ink-muted); opacity: 1; }
+.ds-tabs { flex: 2 1 30rem; display: flex; flex-wrap: wrap; gap: 0.2rem; padding: 0.25rem; border: 1.5px solid rgba(3, 66, 92, 0.5);
+  border-radius: 8px; background: var(--panel); }
+.ds-tabs button { padding: 0.3rem 0.65rem; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 0.8rem; font-weight: 500; cursor: pointer; }
+.ds-tabs button:hover { background: var(--hover); }
+.ds-tabs button[aria-pressed="true"] { background: var(--cobalt-tint); color: var(--cobalt); font-weight: 700; }   /* 8.7:1 */
+.ds-group { margin-bottom: 1.2rem; }
+.ds-group[hidden] { display: none; }
+.ds-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.45rem; }
+.ds-group-head h3 { display: flex; align-items: center; gap: 0.45rem; margin: 0; font-size: 1rem; color: var(--strip-ink); }
+.ds-group-head h3 .ico { width: 1.2rem; height: 1.2rem; }
+.ds-n { color: var(--ink-muted); font-size: 0.8rem; white-space: nowrap; }
+.ds-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 0.82rem; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ds-table th, .ds-table td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.ds-table tbody tr:last-child > * { border-bottom: 0; }
+.ds-table tbody tr[hidden] { display: none; }
+.ds-table thead th { padding: 0; background: var(--cobalt-tint); }
+.ds-table thead th:nth-child(1) { width: 30%; }
+.ds-table thead th:nth-child(2) { width: 27%; }
+.ds-table thead th.n { width: 9rem; }
+.ds-table .sort-btn { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; width: 100%; padding: 0.55rem 0.75rem;
+  border: 0; background: none; color: var(--ink); font-size: 0.82rem; font-weight: 700; text-align: left; cursor: pointer; }
+.ds-table th.n .sort-btn { justify-content: flex-end; }
+.ds-table .sort-btn:hover { background: rgba(3, 66, 92, 0.08); }
+.ds-table .sort-btn:focus-visible { outline-offset: -3px; }
+.sort-mark { flex: none; width: 0.5rem; height: 0.75rem; fill: currentColor; }
+.sort-mark path { opacity: 0.35; }
+th[aria-sort="ascending"] .sort-mark .up, th[aria-sort="descending"] .sort-mark .down { opacity: 1; }
+th[aria-sort="ascending"] .sort-mark .down, th[aria-sort="descending"] .sort-mark .up { opacity: 0; }
+.ds-table th[scope="row"] { font-weight: 500; }
+.ds-name { display: flex; align-items: center; gap: 0.6rem; }
+.ds-name .ds-ico { flex: none; width: 1.6rem; height: 1.6rem; vertical-align: middle; color: var(--strip-ink); }
+.ds-name a { color: var(--cobalt); text-underline-offset: 2px; }
+.ds-name a .ico { width: 0.8rem; height: 0.8rem; margin-left: 0.3rem; vertical-align: -0.05rem; }
+.ds-table td.unstated { color: var(--ink-muted); font-style: italic; }   /* no creator in the source's metadata */
+.ds-table td.n { text-align: right; color: var(--ink-muted); }
+.ds-date { display: inline-block; padding: 0.15rem 0.55rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card);
+  color: var(--ink); font-size: 0.76rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ds-date.is-wait { color: var(--ink-muted); }
+.sources-win p.ds-none { margin: 0 0 1rem; color: var(--ink-muted); }
+@media (max-width: 720px) {
+  .ds-table thead th:nth-child(1) { width: 40%; }
+  .ds-table thead th:nth-child(3), .ds-table td:nth-child(3) { display: none; }   /* a phone drops Used for */
+}
 .app-logo { height: 4.2rem; width: auto; flex: none; }
 .app-title { margin: 0; padding-left: 1rem; border-left: 2px solid var(--header-rule); font-family: var(--font-display);
   font-size: clamp(1rem, 1.5vw, 1.35rem); font-weight: 600; line-height: 1.1; letter-spacing: 0.06em; text-transform: uppercase; color: var(--header-title); }
@@ -311,7 +369,7 @@ input[type="checkbox"] { accent-color: var(--cobalt); width: 1rem; height: 1rem;
   background: linear-gradient(90deg, var(--cobalt-tint), #eef4f6); color: var(--cobalt); font-size: 0.95rem; }
 .summary h3 .ico { width: 1.4rem; height: 1.4rem; }
 :is(.sum-sec, .sum-access, .sum-census) > :not(h3) { margin-inline: 0.75rem; }
-.summary dl { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.4rem 0.75rem; margin: 0; font-size: 0.85rem; }
+.summary dl { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.4rem 0.75rem; margin-block: 0; font-size: 0.85rem; }
 .summary dt { color: var(--ink-muted); }
 .summary dd { margin: 0; font-weight: 500; }
 .sum-sec + .sum-sec { margin-top: 0.6rem; border-top: 1px solid var(--line); }
@@ -484,13 +542,24 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
 
 /* Leaflet popups and point markers */
 /* The popup dock (app.js): the top right of the map frame; no tip, since the popup no longer sits on its point. */
-.popup-dock { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 1000; width: max-content; max-width: min(22rem, calc(100% - 1.5rem));
+.popup-dock { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 1000; width: max-content; max-width: min(28rem, calc(100% - 1.5rem));
   overflow: visible; background: none; font-family: var(--font-display); }
 .popup-dock:empty { display: none; }
 .popup-dock .leaflet-popup { position: relative; margin: 0; text-align: left; }
 .popup-dock .leaflet-popup:not(:last-child) { display: none; }   /* a closing popup fades out while the next opens */
 .popup-dock .leaflet-popup-tip-container { display: none; }
-.popup-dock .leaflet-popup-content-wrapper { border: 2px solid var(--cobalt); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.popup-dock .leaflet-popup-content-wrapper { border: 2px solid var(--cobalt); border-radius: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+/* Docked popups read a size up from Leaflet's: larger text, padding and close button (app.js widens maxWidth to match). */
+.popup-dock .leaflet-popup-content { margin: 1rem 2.5rem 1rem 1.25rem; font-size: 1.05rem; line-height: 1.45; }
+.popup-dock .leaflet-popup-content h4 { margin-bottom: 0.3rem; font-size: 1.2rem; }
+.popup-dock .leaflet-popup-content p { margin: 0.2rem 0; }
+/* Brownfields' bottom line: EPA record at the left, Google Street View at the bottom right. */
+.leaflet-popup-content .pop-links { display: flex; gap: 1rem; }
+.leaflet-popup-content .pop-links .sv-link { margin-left: auto; }
+/* Every other popup: Google Street View on its own line at the bottom. */
+.popup-dock .leaflet-popup-content .sv-row { margin-top: 0.5rem; font-weight: 600; }
+.popup-dock .leaflet-popup-content .sv-row a { color: #03425c; }   /* popups stay white in dark mode: Cobalt on white 10.6:1 */
+.popup-dock a.leaflet-popup-close-button { width: 2.25rem; height: 2.25rem; font: 1.6rem/2.25rem Tahoma, Verdana, sans-serif; }
 .leaflet-container { font: 13px/1.4 var(--font-display); }
 .leaflet-popup-content h4 { margin: 0 0 0.2rem; font-size: 0.9rem; color: #03425c; }
 .leaflet-popup-content p { margin: 0.1rem 0; }

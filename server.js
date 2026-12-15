@@ -30,6 +30,7 @@ const STATIC_FILES = new Set([
   '/app.js',
   '/assets/montco-logo.svg',
   '/assets/icons.svg',
+  '/assets/dataset-icons.svg',
   '/assets/landscape.svg',
   '/data/acs-tracts.geojson',
 ]);

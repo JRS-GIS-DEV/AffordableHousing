@@ -548,6 +548,21 @@
   popupDock.className = 'leaflet-container popup-dock';
   document.querySelector('.map-wrap').append(popupDock);   // beside #map, not in a pane
   L.Popup.include({ getPane: () => popupDock, _updatePosition() {}, _animateZoom() {}, _adjustPan() {} });
+  L.Popup.mergeOptions({ maxWidth: 380, minWidth: 220 });   // Leaflet caps content at 300px; the dock's CSS max-width still wins on small maps
+  /* Every popup ends with a Google Street View link at its point (the clicked spot, for a line). Keyless Maps URL;
+     Leaflet rewrites the content on each open, so the link is added once per opening. Brownfields build their own,
+     at the right of the EPA record line (POPUPS.brownfields), so a popup that has one is left alone. */
+  map.on('popupopen', (e) => {
+    const ll = e.popup.getLatLng(), box = e.popup.getElement() && e.popup.getElement().querySelector('.leaflet-popup-content');
+    if (!ll || !box || box.querySelector('.sv-link')) return;
+    const p = document.createElement('p'), a = document.createElement('a');
+    p.className = 'sv-row';
+    a.className = 'sv-link';
+    a.href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}`;
+    a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.textContent = 'Google Street View';
+    p.append(a); box.append(p);
+  });
   map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
   L.control.zoom({ position: 'topleft', zoomInText: icon('plus'), zoomOutText: icon('minus') }).addTo(map);
   L.control.scale({ position: 'bottomleft', metric: false }).addTo(map);
@@ -663,9 +678,14 @@
       + `<p>${num(p.TOTAL_HOME_UNITS)} HOME units of ${num(p.TOTAL_UNITS)} · ${usd(p.TOTAL_HOME_FUND)} HOME${p.activities > 1 ? ` over ${p.activities} activities` : ''}</p><p>Grantee: ${esc(p.GRANTEE)}</p>`,
     invested: (p) => `<h4>${esc(p.Project_Name || 'County-invested project')}</h4><p>${esc(addr(p.Address))}</p>`
       + `<p>${num(p.Number_of_Units)} units · ${esc(p.Senior__Multi_family || '')}</p>`,
-    brownfields: (p) => {
-      const link = /^https:\/\//i.test(p.facility_url || '') ? `<p><a href="${esc(p.facility_url)}" target="_blank" rel="noopener noreferrer">EPA record</a></p>` : '';
-      return `<h4>${esc(p.primary_name || 'Brownfield')}</h4><p>${esc(addr(p.location_address))}, ${esc(addr(p.city_name))}</p><p>EPA ACRES ${esc(p.pgm_sys_id)}</p>${link}`;
+    /* Bottom line: EPA record at the left, Google Street View (keyless Maps URL) at the right. */
+    brownfields: (p, f) => {
+      const epa = /^https:\/\//i.test(p.facility_url || '') ? `<a href="${esc(p.facility_url)}" target="_blank" rel="noopener noreferrer">EPA record</a>` : '';
+      const [lng, lat] = (f && f.geometry && f.geometry.coordinates) || [];
+      const sv = Number.isFinite(lat) && Number.isFinite(lng)
+        ? `<a class="sv-link" href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}" target="_blank" rel="noopener noreferrer">Google Street View</a>` : '';
+      const links = epa || sv ? `<p class="pop-links">${epa}${sv}</p>` : '';
+      return `<h4>${esc(p.primary_name || 'Brownfield')}</h4><p>${esc(addr(p.location_address))}, ${esc(addr(p.city_name))}</p><p>EPA ACRES ${esc(p.pgm_sys_id)}</p>${links}`;
     },
     rail: (p) => `<h4>${esc(p.station)}</h4><p>SEPTA ${esc(p.line)} · ${esc(p.type)}</p>`,
     railLines: (p) => `<h4>${esc(p.line_name)}</h4><p>SEPTA ${esc(p.type)}</p>`,
@@ -815,7 +835,7 @@
           return L.marker(ll, { icon: iconOf(sym), title: String(f.properties[TITLE[def.id]] || def.label), alt: sym.alt || def.label,
             riseOnHover: true, zIndexOffset: sym.ring ? 100 : 0 });   // ringed stores sit over their neighbours
         },
-        onEachFeature: (f, lyr) => lyr.bindPopup(POPUPS[def.id](f.properties)),
+        onEachFeature: (f, lyr) => lyr.bindPopup(POPUPS[def.id](f.properties, f)),   // the feature too: brownfields' Street View link needs its point
       });
     }
     if (def.kind === 'dots') {   // thousands of points: small circles on one canvas, not one DOM marker each
@@ -1084,7 +1104,7 @@
       shedPts[k] = fs.map(([f]) => {
         const [lng, lat] = f.geometry.coordinates;
         return L.marker([lat, lng], { icon: ic, title: String(f.properties[TITLE[k]] || def.label), alt: def.label, zIndexOffset: 500 })
-          .bindPopup(POPUPS[k](f.properties)).addTo(shed);
+          .bindPopup(POPUPS[k](f.properties, f)).addTo(shed);   // the feature too: brownfields' Street View link needs its point
       });
     }
   }
@@ -1529,7 +1549,8 @@
      from what the app queries; a new or swapped source needs its line here. Last updated is read live, once per page
      load, on first open: ArcGIS editingInfo or Socrata metadata via asOfMs, the ACS file's own build date, or "—"
      where a service reports none (DVRPC, FEMA, the locator, basemaps). */
-  /* Rows: [SRC key, dataset, created by, used for, link if not SRC]. "Created by" is what the source's own metadata
+  /* Rows: [key, dataset, created by, used for, link if not SRC]. The key names the row's SRC entry, its icon
+     (assets/dataset-icons.svg#d-KEY) and its category (DS_CAT); only keys in SRC are asked for a date. "Created by" is what the source's own metadata
      says (ArcGIS copyrightText, item credits or service description; Socrata attribution), checked Dec 2026. Where a
      source names no creator, the row says so and gives who publishes it. */
   const NOT_STATED = (pub) => `Not stated by the source; published by ${pub}`;
@@ -1580,8 +1601,8 @@
       ['acs', 'American Community Survey 5-year estimates (2020–2024), by tract', 'U.S. Census Bureau', 'Census Tract section and map layer', 'https://www.census.gov/programs-surveys/acs'],
     ]],
     ['Basemaps', [
-      [null, 'Street basemap tiles', 'OpenStreetMap contributors; OpenMapTiles; served by OpenFreeMap', 'Street basemap', 'https://openfreemap.org'],
-      [null, 'Aerial imagery, 2021–2023', 'Pennsylvania Emergency Management Agency (PEMA); served by PASDA', 'Aerial imagery', 'https://www.pasda.psu.edu'],
+      ['basemap', 'Street basemap tiles', 'OpenStreetMap contributors; OpenMapTiles; served by OpenFreeMap', 'Street basemap', 'https://openfreemap.org'],
+      ['aerial', 'Aerial imagery, 2021–2023', 'Pennsylvania Emergency Management Agency (PEMA); served by PASDA', 'Aerial imagery', 'https://www.pasda.psu.edu'],
     ]],
   ];
   const fullDate = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -1590,20 +1611,115 @@
     if (k === 'acs') return getData('acs').then((fc) => Date.parse(fc.metadata.built + 'T12:00'));
     return asOfMs(k);
   }
+  /* Category tabs in the Data Sources window, and each dataset's category by key. */
+  const DS_CATS = [['bounds', 'Boundaries & Parcels'], ['land', 'Land & Zoning'], ['infra', 'Infrastructure'], ['housing', 'Housing & Funding'],
+    ['hazards', 'Hazards'], ['transit', 'Transit'], ['services', 'Services'], ['census', 'Census'], ['basemaps', 'Basemaps']];
+  const DS_CAT = {
+    munis: 'bounds', parcels: 'bounds', assess: 'bounds', address: 'bounds', geocoder: 'bounds',
+    landuse: 'land', zoning: 'land',
+    sewer: 'infra', water: 'infra', streets: 'infra',
+    invested: 'housing', lihtc: 'housing', home: 'housing', qct: 'housing', dda: 'housing', oz: 'housing',
+    flood: 'hazards', brownfields: 'hazards',
+    rail: 'transit', railLines: 'transit', bus: 'transit', busStops: 'transit',
+    schools: 'services', hospitals: 'services', clinics: 'services', wic: 'services', snap: 'services', childcare: 'services',
+    acs: 'census', basemap: 'basemaps', aerial: 'basemaps',
+  };
+  const dsIcon = (k) => `<svg class="ico ds-ico" aria-hidden="true" focusable="false"><use href="assets/dataset-icons.svg#d-${k}"/></svg>`;
+  const SORT_MARK = '<svg class="sort-mark" viewBox="0 0 8 12" aria-hidden="true" focusable="false"><path class="up" d="M4 0 8 5H0Z"/><path class="down" d="M4 12 0 7H8Z"/></svg>';
+  const dsTotal = SOURCES.reduce((n, [, rows]) => n + rows.length, 0);
+
+  /* Built once, on first open. Search and the tabs hide rows and empty groups; a column header sorts every group's
+     rows by that column (again to reverse, a third time back to the list order). */
   let sourcesBuilt = false;
   function buildSources() {
     sourcesBuilt = true;
-    $('#sources-body').innerHTML = '<p>Everything is read live from these public services when the app needs it, except the ACS table, '
-      + 'which is built from the Census API once a year. <strong>Created by</strong> is who the source\'s own metadata credits; <strong>Last updated</strong> is the date it reports for its last edit.</p>'
-      + SOURCES.map(([pub, rows]) => `<table class="stats sources"><caption>${esc(pub)}</caption>`
-        + '<thead><tr><th scope="col">Dataset</th><th scope="col">Created by</th><th scope="col">Used for</th><th scope="col" class="n">Last updated</th></tr></thead><tbody>'
-        + rows.map(([k, name, by, use, url]) => `<tr><th scope="row"><a href="${esc(url || SRC[k])}" target="_blank" rel="noopener">${esc(name)}</a></th>`
-          + `<td${by.startsWith('Not stated') ? ' class="unstated"' : ''}>${esc(by)}</td><td>${esc(use)}</td><td class="n" data-src="${k || ''}">${k ? 'Checking…' : '—'}</td></tr>`).join('')
-        + '</tbody></table>').join('')
+    $('#sources-count').textContent = `${dsTotal} Datasets`;
+    const head = ['Dataset', 'Created by', 'Used for', 'Last updated'].map((h, i) =>
+      `<th scope="col"${i === 3 ? ' class="n"' : ''} aria-sort="none"><button type="button" class="sort-btn" data-col="${i}">${h} ${SORT_MARK}</button></th>`).join('');
+    let order = 0;
+    const body = $('#sources-body');
+    body.innerHTML = '<p class="ds-banner">' + icon('info') + '<span><strong>Live public services</strong> · Everything is read live from '
+      + 'these public services when the app needs it, except the Census ACS table, which is built once a year. <strong>Created by</strong> is who the '
+      + "source's own metadata credits; <strong>Last updated</strong> is the date it reports for its last edit.</span></p>"
+      + '<div class="ds-tools"><div class="ds-search">' + icon('search')
+      + '<input type="search" id="ds-q" autocomplete="off" spellcheck="false" placeholder="Search datasets, creators or uses…" aria-label="Search data sources" aria-controls="sources-groups"></div>'
+      + '<div class="ds-tabs" role="group" aria-label="Category">'
+      + `<button type="button" data-cat="" aria-pressed="true">All (${dsTotal})</button>`
+      + DS_CATS.map(([c, label]) => `<button type="button" data-cat="${c}" aria-pressed="false">${esc(label)}</button>`).join('') + '</div></div>'
+      + '<p id="ds-status" class="sr-only" aria-live="polite"></p>'
+      + '<div id="sources-groups">' + SOURCES.map(([pub, rows]) => '<section class="ds-group">'
+        + `<div class="ds-group-head"><h3>${icon('pin')} ${esc(pub)}</h3><span class="ds-n"></span></div>`
+        + `<table class="ds-table"><caption class="sr-only">${esc(pub)}</caption><thead><tr>${head}</tr></thead><tbody>`
+        + rows.map(([k, name, by, use, url]) => {
+          const text = [name, by, use, pub].join(' ').toLowerCase();
+          return `<tr data-cat="${DS_CAT[k]}" data-order="${order++}" data-text="${esc(text)}">`
+            + `<th scope="row"><span class="ds-name">${dsIcon(k)}<a href="${esc(url || SRC[k])}" target="_blank" rel="noopener">${esc(name)}`
+            + `${icon('external')}<span class="sr-only"> (opens in a new tab)</span></a></span></th>`
+            + `<td${by.startsWith('Not stated') ? ' class="unstated"' : ''}>${esc(by)}</td><td>${esc(use)}</td>`
+            + `<td class="n" data-src="${k in SRC ? k : ''}">${k in SRC ? '<span class="ds-date is-wait">Checking…</span>' : '—'}</td></tr>`;
+        }).join('') + '</tbody></table></section>').join('') + '</div>'
+      + '<p class="ds-none" hidden>No datasets match. Try another word or the All tab.</p>'
       + '<p class="note-card">' + icon('info') + '<span>A dash means the source does not report an edit date. Dates are when the data last changed '
       + 'at its source, not when this app last read it.</span></p>';
-    for (const td of document.querySelectorAll('#sources-body td[data-src]:not([data-src=""])')) {
-      updatedOf(td.dataset.src).then((ms) => { td.textContent = ms == null ? '—' : fullDate(ms); }, () => { td.textContent = 'Unavailable'; });
+
+    let cat = '', sortCol = -1, sortDir = 1;
+    const cellKey = (tr, col) => col === 3 ? Number(tr.cells[3].dataset.ms || -Infinity) : tr.cells[col].textContent.trim().toLowerCase();
+    function applyFilter() {
+      const q = $('#ds-q').value.trim().toLowerCase();
+      let shown = 0;
+      for (const sec of body.querySelectorAll('.ds-group')) {
+        let n = 0;
+        for (const tr of sec.querySelectorAll('tbody tr')) {
+          const on = (!cat || tr.dataset.cat === cat) && (!q || tr.dataset.text.includes(q));
+          tr.hidden = !on;
+          if (on) n++;
+        }
+        sec.hidden = !n;
+        sec.querySelector('.ds-n').textContent = `${n} source${n === 1 ? '' : 's'}`;
+        shown += n;
+      }
+      body.querySelector('.ds-none').hidden = shown > 0;
+      $('#ds-status').textContent = `${shown} of ${dsTotal} datasets shown`;
+    }
+    function applySort() {
+      for (const tb of body.querySelectorAll('.ds-table tbody')) {
+        const trs = [...tb.rows];
+        trs.sort((a, b) => {
+          if (sortCol < 0) return a.dataset.order - b.dataset.order;
+          const x = cellKey(a, sortCol), y = cellKey(b, sortCol);
+          return (x < y ? -1 : x > y ? 1 : 0) * sortDir || a.dataset.order - b.dataset.order;
+        });
+        tb.append(...trs);
+      }
+      for (const th of body.querySelectorAll('.ds-table thead th')) {
+        const col = +th.querySelector('.sort-btn').dataset.col;
+        th.setAttribute('aria-sort', col !== sortCol ? 'none' : sortDir > 0 ? 'ascending' : 'descending');
+      }
+    }
+    $('#ds-q').addEventListener('input', applyFilter);
+    body.addEventListener('click', (e) => {
+      const tab = e.target.closest('.ds-tabs button');
+      if (tab) {
+        cat = tab.dataset.cat;
+        for (const b of body.querySelectorAll('.ds-tabs button')) b.setAttribute('aria-pressed', String(b === tab));
+        applyFilter();
+        return;
+      }
+      const sb = e.target.closest('.sort-btn');
+      if (!sb) return;
+      const col = +sb.dataset.col, first = col === 3 ? -1 : 1;   // dates newest first, text A to Z
+      if (col !== sortCol) { sortCol = col; sortDir = first; }
+      else if (sortDir === first) sortDir = -first;
+      else sortCol = -1;
+      applySort();
+    });
+    applyFilter();
+    for (const td of body.querySelectorAll('td[data-src]:not([data-src=""])')) {
+      updatedOf(td.dataset.src).then((ms) => {
+        if (ms == null) { td.textContent = '—'; return; }
+        td.dataset.ms = String(ms);
+        td.innerHTML = `<span class="ds-date">${fullDate(ms)}</span>`;
+      }, () => { td.innerHTML = '<span class="ds-date is-wait">Unavailable</span>'; });
     }
   }
   const helpWin = $('#help-win');
