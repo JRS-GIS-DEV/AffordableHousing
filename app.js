@@ -540,13 +540,13 @@
   /* ---------- Map ---------- */
   /* zoomSnap 0.25 lets the opening view fill the map instead of falling back a whole zoom step. */
   const map = L.map('map', { zoomControl: false, minZoom: 9, maxZoom: 20, zoomSnap: 0.25, preferCanvas: false });
-  /* Map popups dock at the top right of the window, under the banner, where the app's windows open too, instead of
-     over the point clicked. Leaflet still opens, fills and closes them; this only moves them out of the map pane
+  /* Map popups dock at the top right of the map frame, clear of the side panels and their collapse button, instead
+     of over the point clicked. Leaflet still opens, fills and closes them; this only moves them out of the map pane
      (whose transform would pin a fixed element to the map) and switches off positioning and auto-pan. Leaflet 1.9.4
      internals: re-check on a Leaflet upgrade. The dock carries leaflet-container so Leaflet's popup CSS applies. */
   const popupDock = document.createElement('div');
   popupDock.className = 'leaflet-container popup-dock';
-  document.body.append(popupDock);
+  document.querySelector('.map-wrap').append(popupDock);   // beside #map, not in a pane
   L.Popup.include({ getPane: () => popupDock, _updatePosition() {}, _animateZoom() {}, _adjustPan() {} });
   map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
   L.control.zoom({ position: 'topleft', zoomInText: icon('plus'), zoomOutText: icon('minus') }).addTo(map);
@@ -1043,9 +1043,20 @@
   ];
   const sitesN = (n) => `${num(n)} ${n === 1 ? 'site' : 'sites'}`;
 
-  /* An ACS figure with its margin of error, marked when its CV says the estimate is shaky. scripts/build-acs.js
+  /* An ACS figure with its margin of error, marked when its CV says the estimate is shaky: a gray † for use with
+     caution, a red ‡ for unreliable (a different mark, so colour isn't the only cue: WCAG 1.4.1). scripts/build-acs.js
      writes the margins (t.moe) and levels (t.rel: 'c' use with caution, 'l' unreliable) and the CV cutoffs. */
   const REL_WORD = { c: 'Use with caution', l: 'Unreliable' };
+  const REL_MARK = { c: '†', l: '‡' };
+  const relMark = (lv) => `<span class="rel rel-${lv}" aria-hidden="true">${REL_MARK[lv]}</span>`;
+  /* The key under the table: what the marks mean, with the cutoffs build-acs.js used. */
+  function acsKey(acs) {
+    const md = (acs && acs.metadata) || {};
+    const cv = { caution: num((md.cv && md.cv.caution) ?? 15), low: num((md.cv && md.cv.low) ?? 30) };   // numbers only: this is innerHTML
+    return '<p class="hint acs-key">Figures are survey estimates ± their margin of error at 90% confidence.</p>'
+      + `<p class="hint acs-key">${relMark('c')} <strong>Use with caution</strong>: the margin is wide; the coefficient of variation (CV) is ${cv.caution}–${cv.low}%.</p>`
+      + `<p class="hint acs-key">${relMark('l')} <strong>Unreliable</strong>: CV over ${cv.low}%, an estimate of zero, or no published margin.</p>`;
+  }
   function acsVal(t, k) {
     const v = t[k];
     if (v == null) return '—';
@@ -1055,72 +1066,9 @@
     const m = t.moe[k], lv = t.rel && t.rel[k];
     const margin = typeof m === 'number' ? '± ' + (isPct ? num(m, 1) + ' pts' : fmt(m))
       : m === 'open' ? 'open-ended median' : 'no margin published';
-    return `<span class="acs-v${lv === 'l' ? ' is-low' : ''}">${fmt(v)}</span> <span class="moe">${margin}</span>`
-      + (lv ? `<span class="rel">${icon('warning')}${REL_WORD[lv]}</span>` : '');
+    return `<span class="acs-v${lv === 'l' ? ' is-low' : ''}">${fmt(v)}</span>`
+      + (lv ? `${relMark(lv)}<span class="sr-only"> (${REL_WORD[lv]})</span>` : '') + ` <span class="moe">${margin}</span>`;
   }
-
-  /* The eye icon's tip: how reliability is judged. It sits to the right of the summary column, over the map, so it
-     never covers the figures it explains; on a narrow screen, below the icon. It stays open while the pointer is on
-     it, closes with Escape (WCAG 1.4.13), and a click or tap opens it. */
-  const methodTip = document.createElement('div');
-  methodTip.id = 'acs-method-tip';
-  methodTip.className = 'method-tip';
-  methodTip.setAttribute('role', 'tooltip');
-  methodTip.hidden = true;
-  document.body.append(methodTip);
-  let tipBtn = null, tipTimer = 0;
-  function methodHtml() {
-    const md = (D.acs && D.acs.metadata) || {};
-    const cv = { caution: num((md.cv && md.cv.caution) ?? 15), low: num((md.cv && md.cv.low) ?? 30) };   // numbers only: this is innerHTML
-    const yr = Number(md.vintage), yrs = Number.isInteger(yr) ? `${yr - 4}–${yr}` : '';
-    return `<h4>${icon('eye')} How reliability is judged</h4>`
-      + `<p>Census tract figures are American Community Survey ${yrs} 5-year estimates. The ACS is a sample survey, so each figure`
-      + ' carries a margin of error at 90% confidence, shown as ±.</p>'
-      + '<p>Each figure is rated by its <strong>coefficient of variation</strong> (CV): its standard error (the margin ÷ 1.645) as a share of the estimate.</p>'
-      + `<ul><li><strong>Reliable</strong>: CV under ${cv.caution}%. No mark.</li>`
-      + `<li><strong>Use with caution</strong>: CV ${cv.caution}–${cv.low}%.</li>`
-      + `<li><strong>Unreliable</strong>: CV over ${cv.low}%, an estimate of zero, or no published margin. The figure is dimmed.</li></ul>`
-      + '<p>Shares (renters paying 30%+ or 50%+, homes rented) are built from several Census counts; their margins use the Census Bureau\'s'
-      + ' formulas for derived proportions. A median in the top or bottom bracket has no margin and is marked use with caution.</p>'
-      + '<p>Small tracts and small groups are the least reliable: rent burden for a single tract rarely rates reliable.'
-      + ' On the map, tracts whose shown figure is unreliable are drawn lighter with a dotted edge.</p>';
-  }
-  function showTip(btn) {
-    clearTimeout(tipTimer);
-    tipBtn = btn;
-    methodTip.innerHTML = methodHtml();
-    methodTip.hidden = false;
-    const col = btn.closest('.col') || btn, cr = col.getBoundingClientRect(), br = btn.getBoundingClientRect();
-    const tw = methodTip.offsetWidth, th = methodTip.offsetHeight, gap = 12;
-    const side = cr.right + gap + tw <= innerWidth - 8;
-    methodTip.classList.toggle('is-side', side);
-    const left = side ? cr.right + gap : Math.max(8, Math.min(br.right - tw, innerWidth - tw - 8));
-    const top = Math.max(8, Math.min(side ? br.top - 10 : br.bottom + 8, innerHeight - th - 8));
-    methodTip.style.left = left + 'px';
-    methodTip.style.top = top + 'px';
-    methodTip.style.setProperty('--arrow-y', Math.max(10, Math.min(br.top + br.height / 2 - top, th - 10)) + 'px');   // points at the eye
-    btn.setAttribute('aria-expanded', 'true');
-  }
-  function hideTip(now) {
-    clearTimeout(tipTimer);
-    const go = () => { methodTip.hidden = true; if (tipBtn) tipBtn.setAttribute('aria-expanded', 'false'); tipBtn = null; };
-    if (now) go(); else tipTimer = setTimeout(go, 200);
-  }
-  document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.info-eye'); if (b) showTip(b); });
-  document.addEventListener('mouseout', (e) => { if (e.target.closest && e.target.closest('.info-eye')) hideTip(); });
-  document.addEventListener('focusin', (e) => { if (e.target.classList && e.target.classList.contains('info-eye')) showTip(e.target); });
-  document.addEventListener('focusout', (e) => { if (e.target.classList && e.target.classList.contains('info-eye')) hideTip(); });
-  document.addEventListener('click', (e) => {   // a tap opens it (a tap also fires mouseover, so no toggle); a tap elsewhere closes it
-    const b = e.target.closest && e.target.closest('.info-eye');
-    if (b) showTip(b);
-    else if (!methodTip.hidden && !methodTip.contains(e.target)) hideTip(true);
-  });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !methodTip.hidden) hideTip(true); });
-  document.addEventListener('scroll', () => { if (!methodTip.hidden) hideTip(true); }, true);
-  window.addEventListener('resize', () => { if (!methodTip.hidden) hideTip(true); });
-  methodTip.addEventListener('mouseenter', () => clearTimeout(tipTimer));
-  methodTip.addEventListener('mouseleave', () => hideTip());
-
   /* The ½-mile shed on the map: the reachable roads as an area, and the accordion's places in it, drawn whether or
      not their layers are on. Opening an accordion group blinks that group's points. */
   const shed = L.layerGroup().addTo(map);
@@ -1140,16 +1088,15 @@
       });
     }
   }
-  function blink(k) {
-    for (const m of shedPts[k] || []) {
-      const el = m.getElement();
-      if (!el) continue;
-      el.classList.remove('blink'); void el.offsetWidth; el.classList.add('blink');   // restart if it's already blinking
-      m.setZIndexOffset(1000);
-      clearTimeout(m._blinkT);
-      m._blinkT = setTimeout(() => { el.classList.remove('blink'); m.setZIndexOffset(500); }, 3100);
-    }
+  function blinkOne(m) {
+    const el = m.getElement();
+    if (!el) return;
+    el.classList.remove('blink'); void el.offsetWidth; el.classList.add('blink');   // restart if it's already blinking
+    m.setZIndexOffset(1000);
+    clearTimeout(m._blinkT);
+    m._blinkT = setTimeout(() => { el.classList.remove('blink'); m.setZIndexOffset(500); }, 3100);
   }
+  function blink(k) { for (const m of shedPts[k] || []) blinkOne(m); }
   /* Access places blink like the accordion's: drawn into the shed on first click, with their layer's symbol. */
   let accessFs = {};
   const STORE_SYM = { shape: 'cart', fill: C.evergreen, stroke: '#ffffff', size: 20 };
@@ -1319,7 +1266,7 @@
       flag(inSfha, '100-year floodplain', true),
       flag(nBf && nBf.length > 0, `Brownfield within ½ mi (${nBf && nBf.length})`, true),
     ].join('');
-    /* Within ½ Mile: one card per layer, open when it has places. A group with nothing in it can't open.
+    /* Within ½ Mile: one card per layer, all closed to start. A group with nothing in it can't open.
        Each place has a pin button that opens it on the map; data-i is its index in shedPts[k]. */
     const accHtml = groups.map(({ k, label, name, sub, fs }) => {
       const def = byId[k], n = fs ? fs.length : null;
@@ -1334,8 +1281,8 @@
         return `<li class="place"><span class="place-main">${main}</span>`
           + `<button type="button" class="place-go" data-cat="${k}" data-i="${i}" aria-label="Show ${nm} on the map" title="Show on the map">${icon('pin')}</button></li>`;
       }).join('');
-      return `<li class="acc" data-cat="${k}"><h4><button type="button" class="acc-head" aria-expanded="true" aria-controls="acc-${k}" data-cat="${k}">${head}</button></h4>`
-        + `<ul class="acc-body" id="acc-${k}">${places}</ul></li>`;
+      return `<li class="acc" data-cat="${k}"><h4><button type="button" class="acc-head" aria-expanded="false" aria-controls="acc-${k}" data-cat="${k}">${head}</button></h4>`
+        + `<ul class="acc-body" id="acc-${k}" hidden>${places}</ul></li>`;
     }).join('');
     const nPlaces = groups.reduce((s, g) => s + (g.fs ? g.fs.length : 0), 0);
     /* Access: how many are within ½ mile. A row with any is a button, the whole row wide, that blinks them on the map. */
@@ -1352,22 +1299,20 @@
     const acsRows = t ? [['Median household income', acsVal(t, 'medIncome')], ['Median gross rent', acsVal(t, 'medRent')],
       ['Renter households', acsVal(t, 'renterHH')], ['Share of homes rented', acsVal(t, 'renterPct')],
       ['Renters paying 30%+', acsVal(t, 'rentBurdenPct')], ['Renters paying 50%+', acsVal(t, 'severeBurdenPct')]] : [];
-    const acsMarked = t && t.rel && Object.keys(t.rel).length;
     const dl = (rs) => `<dl>${rs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
-    /* One column in order; at double width, Access and Census Tract side by side and the rest full width (styles.css). */
+    /* One column in order; at double width, Within ½ Mile full width, then Access and Census Tract side by side (styles.css). */
     body.innerHTML = '<div class="sum-grid"><div class="sum-a">' + dl(rows.slice(0, 4)) + dl(rows.slice(4)) + '</div>'
       + (flags ? `<ul class="flags sum-flags" aria-label="Site flags">${flags}</ul>` : '')
-      + `<div class="sum-access"><h3>${icon('car')} Access <span class="hint-inline">(within ½ mile)</span></h3><ul class="access-list">${access}</ul></div>`
-      + (t ? `<div class="sum-census"><h3>${icon('bars')} Census Tract ${esc(t.tract)} <span class="hint-inline">(ACS 5-year)</span>`
-        + `<button type="button" class="info-eye" aria-label="How reliability is judged" aria-describedby="acs-method-tip">${icon('eye')}</button></h3>${dl(acsRows)}`
-        + `<p class="hint acs-key">Figures are survey estimates ± their margin of error.${acsMarked ? ' Marked figures have a wide margin; see the eye icon for how they are judged.' : ''}</p></div>` : '')
       + `<div class="sum-near"><h3 class="near-h"><span class="h-tile">${icon('pin')}</span> Within ½ Mile <span class="pill">by road</span></h3>`
       + (route ? '' : '<p class="hint">The county street service did not respond, so distances by road are unavailable.</p>')
       + (nPlaces ? `<div class="near-search">${icon('search')}<input type="search" id="near-q" autocomplete="off" spellcheck="false"`
         + ` placeholder="Search places by name…" aria-label="Search places within ½ mile" aria-controls="near-list" aria-describedby="near-status"></div>`
         + '<p id="near-status" class="sr-only" aria-live="polite"></p>' : '')
       + `<ul class="acc-list" id="near-list">${accHtml}</ul></div>`
+      + `<div class="sum-access"><h3>${icon('car')} Access <span class="hint-inline">(within ½ mile)</span></h3><ul class="access-list">${access}</ul></div>`
+      + (t ? `<div class="sum-census"><h3>${icon('bars')} Census Tract ${esc(t.tract)} <span class="hint-inline">(ACS 5-year)</span>`
+        + `</h3>${dl(acsRows)}${acsKey(D.acs)}</div>` : '')
       + '<div class="sum-note"><p class="note-card">' + icon('info') + '<span>Flags are tested at a point inside the parcel. Distances run along the county street centerline, from where the site and each place meet their nearest road, leaving out limited-access highways and ramps. Confirm zoning and flood status with the municipality and FEMA before any decision.</span></p>'
       + `<div class="result-tools"><button type="button" id="summary-print">${icon('print')} Print Summary</button></div></div></div>`;
     $('#summary-print').addEventListener('click', () => printPage(true));
@@ -1379,8 +1324,8 @@
     }
   }
   map.on('click', (e) => siteSummary(e.latlng));
-  /* Within ½ Mile: opening a group lists it and blinks its points on the map; a place's pin button pans to it and
-     opens its popup. */
+  /* Within ½ Mile: opening a group lists it and blinks its points on the map; a place's pin button pans to it,
+     opens its popup and blinks it. */
   $('#summary-body').addEventListener('click', (e) => {
     const acc = e.target.closest('button.access-row');
     if (acc) { blinkAccess(acc.dataset.acc); return; }
@@ -1390,6 +1335,7 @@
       if (!m) return;
       map.panTo(m.getLatLng());
       m.openPopup();
+      blinkOne(m);
       return;
     }
     const b = e.target.closest('button.acc-head');
@@ -1401,7 +1347,7 @@
     blink(b.dataset.cat);
   });
   /* Within ½ Mile search: hides places whose name doesn't contain the text, and counts what's left in each group
-     ("2 of 29"). A group with no matches closes; one with matches opens. */
+     ("2 of 29"). A group with no matches closes; one with matches opens. Clearing the search closes them all again. */
   $('#summary-body').addEventListener('input', (e) => {
     if (e.target.id !== 'near-q') return;
     const q = e.target.value.trim().toLowerCase();
@@ -1416,7 +1362,7 @@
       shown += n;
       const pill = g.querySelector('.acc-n'), b = g.querySelector('button.acc-head');
       pill.textContent = q ? `${num(n)} of ${num(places.length)}` : pill.dataset.total;
-      if (q) { b.setAttribute('aria-expanded', String(n > 0)); g.querySelector('.acc-body').hidden = !n; }
+      b.setAttribute('aria-expanded', String(!!q && n > 0)); g.querySelector('.acc-body').hidden = !q || !n;
     }
     $('#near-status').textContent = q ? `${num(shown)} ${shown === 1 ? 'place matches' : 'places match'}` : '';
   });

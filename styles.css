@@ -374,31 +374,19 @@ button.access-row:focus-visible { outline: 2px solid #fab223; outline-offset: -2
 .summary .sum-census dl { grid-template-columns: minmax(0, 1fr) auto; gap: 0; }
 .sum-census :is(dt, dd) { padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
 .sum-census dd { text-align: right; font-variant-numeric: tabular-nums; padding-left: 0.75rem; }
-/* ACS reliability: the margin after each figure; marked figures get a word, unreliable ones are dimmed (build-acs.js). */
+/* ACS reliability: the margin after each figure; a gray † for use with caution, a red ‡ for unreliable, whose figure
+   is also dimmed (build-acs.js). The red is 6.5:1 on the light panel, 5.7:1 on the dark one. */
 .sum-census .moe { color: var(--ink-muted); font-weight: 400; font-size: 0.78rem; white-space: nowrap; }
 .sum-census .acs-v.is-low { color: var(--ink-muted); font-weight: 400; }
-.sum-census .rel { display: flex; justify-content: flex-end; align-items: center; gap: 0.25rem; margin-top: 0.1rem;
-  color: var(--ink-muted); font-size: 0.72rem; font-weight: 700; }
-.sum-census .rel .ico { width: 0.85rem; height: 0.85rem; }
+.summary { --rel-red: #b3261e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .summary { --rel-red: #ff9e94; } }
+:root[data-theme="dark"] .summary { --rel-red: #ff9e94; }
+.sum-census .rel { margin-left: 0.1rem; font-weight: 700; }
+.sum-census .rel-c { color: var(--ink-muted); }
+.sum-census .rel-l { color: var(--rel-red); }
 .acs-key { margin: 0.4rem 0 0; font-size: 0.74rem; }
-/* The eye: top right of the Census Tract heading. 24px target (WCAG 2.5.8). */
-.summary h3 .info-eye { margin-left: auto; flex: none; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0;
-  border: 0; border-radius: 6px; background: none; color: var(--strip-ink); cursor: help; }
-.summary h3 .info-eye .ico { width: 1.15rem; height: 1.15rem; }
-.summary h3 .info-eye:hover, .summary h3 .info-eye[aria-expanded="true"] { background: var(--hover); }
-.summary h3 .info-eye:focus-visible { outline: 2px solid #fab223; outline-offset: 1px; }
-/* Its tip, fixed so the summary column's scroll box can't clip it; app.js places it right of the column, over the map. */
-.method-tip { position: fixed; z-index: 1100; width: 21rem; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 0.7rem 0.85rem;
-  background: #ffffff; color: #0b1b24; border: 2px solid var(--cobalt); border-radius: 10px; box-shadow: var(--shadow);
-  font-size: 0.78rem; line-height: 1.45; }
-.method-tip[hidden] { display: none; }
-.method-tip h4 { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.4rem; font-size: 0.85rem; color: var(--cobalt); }
-.method-tip h4 .ico { width: 1rem; height: 1rem; }
-.method-tip p { margin: 0 0 0.45rem; }
-.method-tip p:last-child { margin-bottom: 0; }
-.method-tip ul { margin: 0 0 0.45rem; padding-left: 1.1rem; }
-.method-tip.is-side::before { content: ""; position: absolute; left: -9px; top: calc(var(--arrow-y, 18px) - 8px);
-  border: 8px solid transparent; border-left: 0; border-right-color: var(--cobalt); }
+.acs-key + .acs-key { margin-top: 0.15rem; }
+
 /* Site details: two lists, one under the other, or side by side at double width. */
 .sum-a > dl + dl { margin-top: 0.35rem; }
 .loading { color: var(--ink-muted); font-style: italic; }
@@ -472,8 +460,8 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
 
 
 /* Leaflet popups and point markers */
-/* The popup dock (app.js): fixed at the top right; no tip, since the popup no longer sits on its point. */
-.popup-dock { position: fixed; top: var(--popup-top); right: var(--popup-right); z-index: 1000; width: max-content; max-width: min(22rem, calc(100vw - 1.5rem));
+/* The popup dock (app.js): the top right of the map frame; no tip, since the popup no longer sits on its point. */
+.popup-dock { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 1000; width: max-content; max-width: min(22rem, calc(100% - 1.5rem));
   overflow: visible; background: none; font-family: var(--font-display); }
 .popup-dock:empty { display: none; }
 .popup-dock .leaflet-popup { position: relative; margin: 0; text-align: left; }
@@ -517,12 +505,14 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
   .app.reviewing:not(.list-open) .results .results-expand:hover { background: var(--cobalt-tint); }
   .results-expand > span { writing-mode: vertical-rl; white-space: nowrap; }
   .results-expand .ico { flex: none; width: 1.1rem; height: 1.1rem; }
-  /* Details and chips across the top, Access beside Census Tract, then Within ½ Mile and the note full width. */
+  /* Details and chips across the top, Within ½ Mile full width, then Access beside Census Tract, then the note. */
   .app.reviewing .sum-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: "a a" "flags flags" "access census" "near near" "note note";
+    grid-template-areas: "a a" "flags flags" "near near" "access census" "note note";
     column-gap: 1.5rem; align-items: start; }
   .app.reviewing .sum-a { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
   .app.reviewing .sum-a > dl + dl { margin-top: 0; }
+  /* Within ½ Mile groups two to a row */
+  .app.reviewing .acc-list { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 0.75rem; align-items: start; }
 }
 
 /* ===== Narrower screens ===== */
@@ -556,8 +546,9 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
   .map-wrap { height: auto; }
   #map { position: relative; height: 5.2in; }
   .leaflet-control-container .leaflet-control-zoom, .side, .result-tools, .summary-nav, .card-tools, .sort, .map-tools, .layers-win,
-  .empty-state, .summary.is-empty, .header-btn, .near-search, .place-go, .info-eye, .method-tip, .popup-dock { display: none !important; }
+  .empty-state, .summary.is-empty, .header-btn, .near-search, .place-go, .popup-dock { display: none !important; }
   .on-cobalt { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .acc-body[hidden] { display: grid; }   /* Within ½ Mile groups start closed on screen; on paper every list shows */
   .col-body { overflow: visible; }
   body.print-summary .results { display: none; }
   body.print-summary #map { height: 4in; }
