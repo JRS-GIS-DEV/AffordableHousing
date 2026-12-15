@@ -2,6 +2,14 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-15 (evening)
+
+- **Site Summary restyled:** the panel's header and bottom edge carry the
+  county swoops, each section has a shaded heading band, and the site
+  details sit under **Site Information** and **Parcel Details**. Within ½
+  Mile is its own shaded box, with each group's card tinted to match its map
+  symbol. Access and Census Tract sit on white cards.
+
 ## 2026-12-15 (late)
 
 - **Stores and bus stops no longer doubled or missing:** large map layers

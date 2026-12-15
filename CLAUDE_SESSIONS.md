@@ -2,6 +2,28 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-15 — Site Summary restyled to the mock: swoops, heading bands, tinted cards
+
+**Goal:** Format the Site Summary like Jon's mock (swoop, headers that pop) without adding buttons or functions; tests for filter counts were also asked for.
+
+**Changes:**
+- Summary head gets the banner gradient and swoops and a white icon tile; a Cobalt and Frost swoop sits fixed along the card's foot (hidden in print). The card's `--card` background had been hiding the panel waves.
+- Details split under Site Information and Parcel Details; every section heading is a tinted band; Access, Census and the details are white cards; Within ½ Mile is a pale box, its groups tinted by layer (LIHTC blue, HOME purple, County-Invested green, Brownfields amber) with rounded badges.
+- `.sum-grid` is a one-column grid with named areas at every width; without them the `grid-area` names would scatter items into implicit tracks.
+
+**Commits:**
+- `0510521` feat(summary): mock's formatting with swoops, heading bands and tinted cards
+
+**Usage & cost:** Estimated cost $2.19; Total duration (API) 4m 27s; Total duration (wall) 20m 39s; Total code changes 81 lines added, 50 lines removed; claude-opus-5-5: 1.7k input, 31.8k output, 3.1m cache read, 115.5k cache write ($2.19); claude-haiku-5-5: 1.3k input, 150 output, 0 cache read, 0 cache write ($0.0002); Prompt cache 26 requests, 96% of input tokens from cache, no misses. Session 26% used; week 36% used.
+
+**Derivation:**
+- **Withdrawn:** the first pass also enlarged and bolded the text to match the mock (title 1.25rem/800, section headings 1.08rem/800, Cobalt detail labels, larger Access and Census figures, bolder badges and place names). Jon's call: "change just the text back to how it was". Every font size, weight and text colour is the pre-session value; only boxes, bands, tints, badges' shape and swoops changed.
+- Not built: a `core.js` extraction plus `node --test` suites (fake paging server; live `returnCountOnly` check per layer). Jon said no new functions for the panel; the tests await his go-ahead. `queryAll` stops at 25 pages without warning.
+
+**Follow-ups:**
+- Nothing verified in a browser; check single- and double-width summaries.
+- Filter and count tests pending Jon's go-ahead on `core.js`.
+
 ## 2026-12-15 — Within ½ Mile moved up, ACS daggers, paging fix for duplicated stores
 
 **Goal:** Rework the summary's Within ½ Mile and Census Tract sections, move map pop-ups into the map frame, and explain a doubled SNAP store.
