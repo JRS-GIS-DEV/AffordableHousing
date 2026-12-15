@@ -148,20 +148,50 @@
     } finally { clearTimeout(t); }
   }
   /* Pages past maxRecordCount. resultOffset is only sent after the first page: the parcel
-     service returns nothing for some paged spatial queries (see the services memo). */
+     service returns nothing for some paged spatial queries (see the services memo).
+     A layer that needs more than one page is paged in ID order: unordered pages overlap, repeating some rows and
+     skipping as many (SNAP stores lost about 370 of 1,577, bus stops about 1,650 of 12,314). A layer that fits in
+     one page costs no extra request. If the ID field can't be read or ordering is refused, the pages go unordered
+     as before, and repeats are dropped by ID where the service returns one. */
+  const oidFields = new Map();
+  function oidField(url) {
+    if (!oidFields.has(url)) oidFields.set(url, (async () => {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+      try {
+        const j = await (await fetch(url + '?f=json', { signal: ctl.signal })).json();
+        return j.objectIdField || ((j.fields || []).find((f) => f.type === 'esriFieldTypeOID') || {}).name || null;
+      } catch (err) { return null; } finally { clearTimeout(t); }
+    })());
+    return oidFields.get(url);
+  }
   async function queryAll(url, params) {
-    const feats = [];
-    let offset = 0;
-    for (let i = 0; i < 25; i++) {
-      const p = offset ? { ...params, resultOffset: String(offset) } : params;
-      const j = await query(url, p);
-      const got = j.features || [];
-      feats.push(...got);
-      const more = j.exceededTransferLimit || (j.properties && j.properties.exceededTransferLimit);
-      if (!more || !got.length) break;
-      offset += got.length;
+    const more = (j) => j.exceededTransferLimit || (j.properties && j.properties.exceededTransferLimit);
+    async function pages(p, first) {
+      const feats = [];
+      let offset = 0;
+      for (let i = 0; i < 25; i++) {
+        const j = i === 0 && first ? first : await query(url, offset ? { ...p, resultOffset: String(offset) } : p);
+        const got = j.features || [];
+        feats.push(...got);
+        if (!more(j) || !got.length) break;
+        offset += got.length;
+      }
+      return feats;
     }
-    return { type: 'FeatureCollection', features: feats.filter((f) => f.geometry) };
+    const first = await query(url, params);
+    let feats = null;
+    if (more(first) && (first.features || []).length && !params.orderByFields) {
+      const oid = await oidField(url);
+      if (oid) feats = await pages({ ...params, orderByFields: oid }).catch((err) => { console.warn(err); return null; });
+    }
+    if (!feats) feats = await pages(params, first);
+    const seen = new Set();
+    return { type: 'FeatureCollection', features: feats.filter((f) => {
+      if (!f.geometry) return false;
+      if (f.id == null) return true;
+      if (seen.has(f.id)) return false;
+      seen.add(f.id); return true;
+    }) };
   }
   /* Socrata (data.pa.gov) GET. Filters are fixed strings in code, never user input. Rows become GeoJSON points
      from pointCol; rows without a point are dropped. */
