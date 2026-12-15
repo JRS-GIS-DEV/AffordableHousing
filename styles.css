@@ -320,7 +320,7 @@ input[type="checkbox"] { accent-color: var(--cobalt); width: 1rem; height: 1rem;
    Pills and distance chips keep dark ink in both themes: 12.6:1 or better on every tint. */
 .acc-list { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; display: grid; gap: 0.55rem; }
 .acc { --tint: var(--cobalt-tint); border: 1px solid var(--line); border-radius: 10px; background: var(--hover); padding: 0.15rem 0.45rem; }
-.acc[data-cat="home"] { --tint: #fee8bd; }          /* Marigold 30% */
+.acc[data-cat="home"] { --tint: #e7dcee; }          /* HOME purple 18% */
 .acc[data-cat="invested"] { --tint: #d7dcda; }      /* Evergreen 18% */
 .acc[data-cat="brownfields"] { --tint: #eae1d1; }   /* brownfield brown 18% */
 .acc h4 { margin: 0; font-size: inherit; }
@@ -465,10 +465,32 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
 .legend-list li { display: flex; align-items: center; gap: 0.45rem; margin: 0.2rem 0; }
 .legend-list .swatch { flex: none; }
 
+/* ===== Stepping through found sites =====
+   The summary doubles in width and Sites Found folds to a strip on the right; the strip's button opens the list
+   again. At double width the summary is two columns: the place list beside everything else. Screens only. */
+.results .results-expand, #results-collapse { display: none; }
+.sum-a { grid-area: a; } .sum-near { grid-area: near; } .sum-b { grid-area: b; }
+@media screen and (min-width: 821px) {
+  .app.reviewing { grid-template-columns: 40rem minmax(0, 1fr) 20rem; }
+  .app.reviewing:not(.list-open) { grid-template-columns: 40rem minmax(0, 1fr) 2.75rem; }
+  .app.reviewing:not(.list-open) .results > :not(.results-expand) { display: none; }
+  .app.reviewing.list-open #results-collapse { display: grid; padding: 0; }   /* not the panel buttons' padding */
+  .app.reviewing:not(.list-open) .results .results-expand { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: flex-start;
+    gap: 0.6rem; padding: 0.8rem 0; border: 0; border-radius: 10px; background: none; color: var(--cobalt); font-weight: 700; }
+  .app.reviewing:not(.list-open) .results .results-expand:hover { background: var(--cobalt-tint); }
+  .results-expand > span { writing-mode: vertical-rl; white-space: nowrap; }
+  .results-expand .ico { flex: none; width: 1.1rem; height: 1.1rem; }
+  .app.reviewing .sum-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "a near" "b near";
+    column-gap: 1.5rem; align-items: start; }
+  .app.reviewing .sum-near > h3:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+}
+
 /* ===== Narrower screens ===== */
 /* Under 1500px: slimmer side cards */
 @media (max-width: 1500px) {
   .app { grid-template-columns: 19rem minmax(0, 1fr) 20rem; }
+  .app.reviewing { grid-template-columns: 38rem minmax(0, 1fr) 20rem; }
+  .app.reviewing:not(.list-open) { grid-template-columns: 38rem minmax(0, 1fr) 2.75rem; }
   .summary .col-head { padding-inline: 0.75rem; }
   .summary .col-head h2 { font-size: 1rem; }
 }

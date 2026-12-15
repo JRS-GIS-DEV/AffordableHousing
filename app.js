@@ -36,7 +36,8 @@
     invested: COUNTY + '/MontCo_Invested_Affordable_Housing/FeatureServer/3',
     /* Amenities. The county's own grocery (2022), rail (2023) and bus (2023) layers were too old to use. */
     rail: DVRPC + '/passengerrailstations/FeatureServer/0',
-    bus: DVRPC + '/septa_transitroutes/FeatureServer/0',
+    railLines: DVRPC + '/passengerrail/FeatureServer/0',
+    bus: DVRPC + '/septa_transitroutes/FeatureServer/0',   // every SEPTA route; RAIL_ROUTES are taken out of it
     busStops: DVRPC + '/septa_transitstops/FeatureServer/0',   // one row per stop, route and direction
     schools: COUNTY + '/Montgomery_County_Schools/FeatureServer/0',
     streets: MCGIS + '/Streets/Montgomery_County_Streets/FeatureServer/9',   // 911 centerline: roadway distance in the site summary
@@ -50,6 +51,9 @@
     clinics: COUNTY + '/Doctors_Clinics/FeatureServer/1',
     acs: 'data/acs-tracts.geojson',
   };
+  /* SEPTA's rail, Metro and trolley routes in the routes layer, left out of Bus routes. Bus stand-ins ("T4 BUS",
+     "D1 BUS") and owls ("L1 OWL") stay. Check this list when SEPTA renames its lines. */
+  const RAIL_ROUTES = ['MFL', 'L1', 'B1', 'B2', 'B3', 'M1', 'T1', 'T2', 'T3', 'T4', 'T5', 'D1', 'D2', 'G1'];
   const GROCERY_TYPES = ['Supermarket', 'Super Store', 'Grocery Store'];   // USDA store types that count as a grocery
   const VACANT_CODE = 19;               // Land Use 2025 class "Vacant"
   const NEARBY_MI = 0.5;
@@ -370,22 +374,60 @@
   }
 
   /* ---------- Data: each source loads once, on first use ---------- */
+  /* One feature per project. The sources repeat a project: HOME has a row per funding activity and per phase,
+     LIHTC re-lists a property (its repeat has no service year, 8888), and the county layer entered one project
+     twice at two addresses. keyOf(properties, feature) groups the rows; merge(rows) gives the one kept, whose point is the first row's. */
+  const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  function onePerProject(fc, keyOf, merge) {
+    const groups = new Map();
+    for (const f of fc.features) { const k = keyOf(f.properties, f); groups.has(k) ? groups.get(k).push(f) : groups.set(k, [f]); }
+    return { ...fc, features: [...groups.values()].map((fs) => (fs.length === 1 ? fs[0]
+      : { ...fs[0], properties: merge(fs.map((f) => f.properties)) })) };
+  }
+  const maxOf = (rows, k) => Math.max(...rows.map((p) => +p[k] || 0));
+  /* HOME: grouped by the point HUD geocoded (a project's phases share one). Rows at one address fund the same units
+     again, so they count once (the most a row gives); different addresses (Lot #1, Lot 3) are separate phases and
+     add up. Dollars always add up. The name is what the phases share ("PHFA MF - Montgomery Park"), or else the
+     longest, the most specific ("GLORIA DEI TOWERS - REHABILITATION" over "REHABILITATION"). */
+  const homeKey = (p, f) => f.geometry.coordinates.map((c) => c.toFixed(5)).join();
+  function mergeHome(rows) {
+    const byAddr = new Map();
+    for (const p of rows) { const k = norm(p.ADDRESS); byAddr.has(k) ? byAddr.get(k).push(p) : byAddr.set(k, [p]); }
+    const units = (k) => [...byAddr.values()].reduce((a, rs) => a + maxOf(rs, k), 0);
+    const names = rows.map((p) => String(p.NAME || '').trim()), words = names.map((n) => n.split(/\s+/));
+    let n = 0;
+    while (words.every((w) => w[n] !== undefined && w[n].toLowerCase() === words[0][n].toLowerCase())) n++;
+    const shared = words[0].slice(0, n).join(' ').replace(/[\s,:-]+$/, '');
+    return { ...rows[0], NAME: shared.split(' ').length >= 2 ? shared : names.reduce((a, b) => (b.length > a.length ? b : a)),
+      ADDRESS: byAddr.size > 1 ? rows.map((p) => p.ADDRESS).reduce((a, b) => (b.length < a.length ? b : a)) : rows[0].ADDRESS,
+      TOTAL_UNITS: units('TOTAL_UNITS'), TOTAL_HOME_UNITS: units('TOTAL_HOME_UNITS'),
+      TOTAL_HOME_FUND: rows.reduce((a, p) => a + (+p.TOTAL_HOME_FUND || 0), 0),
+      COMPLETED_DT: rows.map((p) => p.COMPLETED_DT).filter(Boolean).sort((x, y) => Date.parse(y) - Date.parse(x))[0] || null,   // "MM/DD/YYYY" text
+      activities: rows.length };
+  }
   const LOADERS = {
     munis: () => queryAll(SRC.munis, { outFields: 'Name', maxAllowableOffset: '0.00005', geometryPrecision: '6' }),
     oz: () => queryAll(SRC.oz, { where: "STATE='42' AND COUNTY='091'", outFields: 'GEOID10,TRACT' }),
     qct: () => queryAll(SRC.qct, { where: "STATE='42' AND COUNTY='091'", outFields: 'GEOID,NAME' }),
     dda: async () => clipPolys(await queryAll(SRC.dda, { ...ENV, outFields: 'ZCTA5,DDA_NAME,DDA_TYPE' })),
-    lihtc: () => queryAll(SRC.lihtc, { where: "STATE2KX='42' AND CNTY2KX='91'",
+    /* LIHTC: same address and unit count is one property (different counts are separate phases); keep the dated row. */
+    lihtc: async () => onePerProject(await queryAll(SRC.lihtc, { where: "STATE2KX='42' AND CNTY2KX='91'",
       outFields: 'PROJECT,PROJ_ADD,PROJ_CTY,N_UNITS,LI_UNITS,YR_PIS,YR_ALLOC,NON_PROF,TRGT_ELD,TRGT_FAM' }),
-    home: async () => clipPoints(await queryAll(SRC.home, { ...ENV, where: "STATE='PA'",
-      outFields: 'NAME,ADDRESS,CITY,GRANTEE,TOTAL_HOME_FUND,TOTAL_UNITS,TOTAL_HOME_UNITS,COMPLETED_DT' })),
-    invested: () => queryAll(SRC.invested, { outFields: 'Project_Name,Address,Number_of_Units,Senior__Multi_family' }),
+      (p) => (p.PROJ_ADD ? norm(p.PROJ_ADD) + '|' + norm(p.PROJ_CTY) + '|' + p.N_UNITS : Math.random()),
+      (rows) => rows.find((p) => p.YR_PIS && p.YR_PIS !== 8888 && p.YR_PIS !== 9999) || rows[0]),
+    home: async () => onePerProject(await clipPoints(await queryAll(SRC.home, { ...ENV, where: "STATE='PA'",
+      outFields: 'NAME,ADDRESS,CITY,ZIP,GRANTEE,TOTAL_HOME_FUND,TOTAL_UNITS,TOTAL_HOME_UNITS,COMPLETED_DT' })),
+      homeKey, mergeHome),
+    invested: async () => onePerProject(await queryAll(SRC.invested, { outFields: 'Project_Name,Address,Number_of_Units,Senior__Multi_family', orderByFields: 'OBJECTID' }),
+      (p) => norm(p.Project_Name), (rows) => rows[0]),
     brownfields: () => queryAll(SRC.brownfields, { where: "state_code='PA' AND county_name='MONTGOMERY'",
       outFields: 'primary_name,location_address,city_name,pgm_sys_id,facility_url' }),
     /* Amenities that a border site might reach across the county line load for the whole ENV box; the map
        clips what it draws to the county (def.clip), but distances use everything. */
     rail: () => queryAll(SRC.rail, { ...ENV, where: "operator='SEPTA'", outFields: 'station,line,type' }),
-    bus: () => queryAll(SRC.bus, { ...ENV, outFields: 'lineabbr,linename', maxAllowableOffset: '0.0004', geometryPrecision: '5' }),
+    railLines: () => queryAll(SRC.railLines, { ...ENV, where: "operator LIKE '%SEPTA%'", outFields: 'line_name,type',
+      maxAllowableOffset: '0.0002', geometryPrecision: '5' }),
+    bus: () => queryAll(SRC.bus, { ...ENV, where: `lineabbr NOT IN (${RAIL_ROUTES.map((r) => `'${r}'`).join(',')})`, outFields: 'lineabbr,linename', maxAllowableOffset: '0.0004', geometryPrecision: '5' }),
     busStops: async () => {   // about 12,300 rows (2 MB): merged to one point per stop, listing its routes
       const fc = await queryAll(SRC.busStops, { ...ENV, outFields: 'stopid,stopname,lineabbr', geometryPrecision: '5' });
       const stops = new Map();
@@ -543,6 +585,8 @@
   function swatchSvg(def) {
     if (def.shape) return shapeSvg(def.shape, def.fill, def.stroke || '#fff', 14);
     if (def.kind === 'dots') return `<svg viewBox="0 0 20 16" aria-hidden="true"><circle cx="10" cy="8" r="4" fill="${def.fill}" stroke="#ffffff" stroke-width="1.2"/></svg>`;
+    if (def.kind === 'line' && def.ties) return `<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 8H19" fill="none" stroke="${def.style.color}" stroke-width="2"/>`
+      + `<path d="M1 8H19" fill="none" stroke="${def.ties.color}" stroke-width="8" stroke-dasharray="1.5 6" stroke-dashoffset="-2"/></svg>`;
     if (def.kind === 'line') return `<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 12C6 4 12 14 19 5" fill="none" stroke="${def.style.color}" stroke-width="2.5"/></svg>`;
     if (def.id === 'flood') return '<svg viewBox="0 0 20 16" aria-hidden="true"><rect x="1" y="1" width="18" height="14" rx="2" fill="#5fa3d9" fill-opacity="0.6" stroke="#2f6fa6"/></svg>';
     if (def.id === 'acs') return `<svg viewBox="0 0 20 16" aria-hidden="true">${ACS_RAMP.map((c, i) => `<rect x="${1 + i * 3.6}" y="1" width="3.6" height="14" fill="${c}"/>`).join('')}</svg>`;
@@ -575,8 +619,8 @@
   const POPUPS = {
     lihtc: (p) => `<h4>${esc(p.PROJECT || 'LIHTC property')}</h4><p>${esc(addr(p.PROJ_ADD))}, ${esc(addr(p.PROJ_CTY))}</p>`
       + `<p>${num(p.LI_UNITS)} low-income of ${num(p.N_UNITS)} units</p><p>Placed in service ${esc(p.YR_PIS || '—')}</p>`,
-    home: (p) => `<h4>${esc(p.NAME || 'HOME-funded activity')}</h4><p>${esc(addr(p.ADDRESS))}, ${esc(addr(p.CITY))}</p>`
-      + `<p>${num(p.TOTAL_HOME_UNITS)} HOME units of ${num(p.TOTAL_UNITS)} · ${usd(p.TOTAL_HOME_FUND)} HOME</p><p>Grantee: ${esc(p.GRANTEE)}</p>`,
+    home: (p) => `<h4>${esc(p.NAME || 'HOME-funded project')}</h4><p>${esc(addr(p.ADDRESS))}, ${esc(addr(p.CITY))}</p>`
+      + `<p>${num(p.TOTAL_HOME_UNITS)} HOME units of ${num(p.TOTAL_UNITS)} · ${usd(p.TOTAL_HOME_FUND)} HOME${p.activities > 1 ? ` over ${p.activities} activities` : ''}</p><p>Grantee: ${esc(p.GRANTEE)}</p>`,
     invested: (p) => `<h4>${esc(p.Project_Name || 'County-invested project')}</h4><p>${esc(addr(p.Address))}</p>`
       + `<p>${num(p.Number_of_Units)} units · ${esc(p.Senior__Multi_family || '')}</p>`,
     brownfields: (p) => {
@@ -584,6 +628,7 @@
       return `<h4>${esc(p.primary_name || 'Brownfield')}</h4><p>${esc(addr(p.location_address))}, ${esc(addr(p.city_name))}</p><p>EPA ACRES ${esc(p.pgm_sys_id)}</p>${link}`;
     },
     rail: (p) => `<h4>${esc(p.station)}</h4><p>SEPTA ${esc(p.line)} · ${esc(p.type)}</p>`,
+    railLines: (p) => `<h4>${esc(p.line_name)}</h4><p>SEPTA ${esc(p.type)}</p>`,
     busStops: (p) => `<h4>${esc(p.name)}</h4><p>SEPTA stop · routes ${esc(p.routes)}</p>`,
     schools: (p) => `<h4>${esc(p.Name)}</h4><p>${esc(p.Type)} ${esc(p.School_Level)}</p><p>${esc(p.District)}</p>`,
     /* A store with no USDA type came from the WIC list alone: it isn't known to take SNAP. */
@@ -603,6 +648,7 @@
     stores: 'Store_Name', childcare: 'facility_name', hospitals: 'Name', clinics: 'CONAME' };
 
   /* ---------- Layers ---------- */
+  const BUS = '#4d7a5f';   // Evergreen tint for bus routes and stops: 4.9:1 on white
   const LAYERS = [
     { id: 'vacant', group: 'Site screening', label: 'Vacant land (2025 land use)', data: 'vacant', pane: 'sites', on: true,
       style: { stroke: false, fillColor: C.evergreen, fillOpacity: 0.6 },   // 0.6, not 0.32: at a third it read as grey on the grey basemap
@@ -625,17 +671,19 @@
       style: { color: '#3d8a80', weight: 1.5, fillColor: C.frost, fillOpacity: 0.35 }, count: (fc) => `${fc.features.length} ZIP areas` },
     { id: 'lihtc', group: 'Funding & eligibility', label: 'LIHTC properties', data: 'lihtc', shape: 'circle', fill: C.cobalt, on: true,
       count: (fc) => `${fc.features.length} properties · ${num(fc.features.reduce((a, f) => a + (+f.properties.LI_UNITS || 0), 0))} low-income units` },
-    { id: 'home', group: 'Funding & eligibility', label: 'HOME-funded activities', data: 'home', shape: 'diamond', fill: C.marigold, stroke: C.cobalt, on: true,
-      count: (fc) => `${fc.features.length} activities · ${num(fc.features.reduce((a, f) => a + (+f.properties.TOTAL_HOME_UNITS || 0), 0))} HOME units` },
+    { id: 'home', group: 'Funding & eligibility', label: 'HOME-funded projects', data: 'home', shape: 'diamond', fill: '#7b3fa0', stroke: '#ffffff', on: true,   // purple: Marigold is the picked site's colour
+      count: (fc) => `${fc.features.length} projects · ${num(fc.features.reduce((a, f) => a + (+f.properties.TOTAL_HOME_UNITS || 0), 0))} HOME units` },
     { id: 'invested', group: 'Funding & eligibility', label: 'County-invested affordable housing', data: 'invested', shape: 'square', fill: C.evergreen, on: true,
       count: (fc) => `${fc.features.length} projects · ${num(fc.features.reduce((a, f) => a + (+f.properties.Number_of_Units || 0), 0))} units` },
 
     /* Amenities. clip: draw only what is in the county. asOf: the source whose last-edit date is shown. */
     { id: 'rail', group: 'Amenities', label: 'SEPTA rail and Metro stations', data: 'rail', clip: true, shape: 'square', fill: '#ffffff', stroke: C.cobalt,
       count: (fc) => `${fc.features.length} stations` },
-    { id: 'bus', group: 'Amenities', label: 'SEPTA routes', data: 'bus', clip: true, kind: 'line', pane: 'zones', style: { color: '#4f7f93', weight: 2, opacity: 0.75 },
+    { id: 'railLines', group: 'Amenities', label: 'SEPTA rail and Metro lines', data: 'railLines', clip: true, kind: 'line', pane: 'zones',
+      style: { color: C.cobalt, weight: 2.5, opacity: 0.9 }, ties: { color: '#000000', weight: 8, dashArray: '1.5 12', lineCap: 'butt', opacity: 0.9 }, count: (fc) => `${new Set(fc.features.map((f) => f.properties.line_name)).size} lines` },
+    { id: 'bus', group: 'Amenities', label: 'Bus routes', data: 'bus', clip: true, kind: 'line', pane: 'zones', style: { color: BUS, weight: 2, opacity: 0.8 },
       count: (fc) => `${fc.features.length} routes` },
-    { id: 'busStops', group: 'Amenities', label: 'SEPTA bus and trolley stops', data: 'busStops', clip: true, kind: 'dots', minZoom: 14, fill: '#4f7f93',
+    { id: 'busStops', group: 'Amenities', label: 'SEPTA bus and trolley stops', data: 'busStops', clip: true, kind: 'dots', minZoom: 14, fill: BUS,
       count: (fc) => `${num(fc.features.length)} stops` },
     { id: 'schools', group: 'Amenities', label: 'Schools', data: 'schools', asOf: 'schools', shape: 'circle', fill: '#ffffff', stroke: C.evergreen,
       count: (fc) => `${fc.features.length} schools` },
@@ -656,7 +704,7 @@
     { id: 'munis', group: 'Context', label: 'Municipal boundaries', data: 'munis', pane: 'bounds', on: true,
       style: { color: C.cobalt, weight: 1.2, opacity: 0.75, fill: false } },
     { id: 'parcels', group: 'Context', label: 'Parcels', kind: 'bbox', minZoom: 16, url: SRC.parcels, outFields: 'TAXPIN', pane: 'parcels', on: true,
-      style: { color: '#4d4d4d', weight: 0.7, opacity: 0.8, fill: false } },
+      style: { color: '#4d4d4d', weight: 0.7, opacity: 0.7, fill: false } },
   ];
   const byId = Object.fromEntries(LAYERS.map((d) => [d.id, d]));
 
@@ -738,6 +786,12 @@
       });
     }
     if (def.id === 'acs') return L.geoJSON(fc, { pane: def.pane, interactive: false, style: acsStyle });
+    if (def.kind === 'line' && POPUPS[def.id]) {
+      const line = L.geoJSON(fc, { pane: def.pane, style: def.style, onEachFeature: (f, lyr) => lyr.bindPopup(POPUPS[def.id](f.properties)) });
+      if (!def.ties) return line;
+      /* Railway symbol: short, wide dashes laid over the line read as cross-ties. Pixel dashes, so they hold at every zoom. */
+      return L.featureGroup([L.geoJSON(fc, { pane: def.pane, interactive: false, style: def.ties }), line]);
+    }
     return L.geoJSON(fc, { pane: def.pane || 'overlayPane', interactive: false, style: def.style });
   }
 
@@ -975,9 +1029,9 @@
     }
   }
   function fitClear(bounds) { map.fitBounds(bounds, { maxZoom: 18, padding: [20, 20] }); }
-  /* With a shed on the map, food stores come on. Start Over turns off only those the shed turned on;
+  /* With a shed on the map, every Amenities layer comes on. Start Over turns off only those the shed turned on;
      ticking or unticking one by hand takes it out of the shed's hands. */
-  const SHED_LAYERS = ['stores'], shedAuto = new Set();
+  const SHED_LAYERS = LAYERS.filter((d) => d.group === 'Amenities').map((d) => d.id), shedAuto = new Set();
   function shedLayersOn() {
     for (const id of SHED_LAYERS) {
       const def = byId[id];
@@ -992,7 +1046,20 @@
 
   /* The pager steps through the Sites Found list while a summary came from it; a map click or search ends it. */
   let pager = null;   // { list, i }
+  /* While stepping, the summary doubles in width and splits in two, and Sites Found folds to a strip at the right
+     edge (listOpen: opened again by hand). The map's width changes with it, so Leaflet re-measures. */
+  const appEl = $('.app');
+  let listOpen = false;
+  function drawLayout() {
+    const was = appEl.className;
+    appEl.classList.toggle('reviewing', !!pager);
+    appEl.classList.toggle('list-open', !!pager && listOpen);
+    $('#results-expand').setAttribute('aria-expanded', String(!!pager && listOpen));
+    if (pager) $('#results-expand-n').textContent = `(${num(pager.list.length)})`;
+    if (appEl.className !== was) map.invalidateSize({ pan: false });
+  }
   function drawPager() {
+    drawLayout();
     $('#pager').hidden = !pager;
     if (!pager) return;
     $('#pg-pos').textContent = `${num(pager.i + 1)} of ${num(pager.list.length)}`;
@@ -1000,13 +1067,21 @@
     $('#pg-next').disabled = pager.i === pager.list.length - 1;
   }
   function openSite(list, i) {
-    pager = { list, i };
+    const fromList = $('#results').contains(document.activeElement);
+    pager = { list, i }; listOpen = false;
+    drawPager();   // the layout first, so the map fits the site at its new width
     const s = list[i];
     fitClear(L.geoJSON(s.f).getBounds().pad(0.4));   // at once; the summary then fits the ½-mile shed
-    siteSummary(L.latLng(s.xy[1], s.xy[0]), true);
+    siteSummary(L.latLng(s.xy[1], s.xy[0]), true);   // shows the summary before its first await
+    if (fromList) $('#summary-title').focus();   // the list folded away from under the focus
   }
   $('#pg-prev').addEventListener('click', () => { if (pager && pager.i > 0) openSite(pager.list, pager.i - 1); });
   $('#pg-next').addEventListener('click', () => { if (pager && pager.i < pager.list.length - 1) openSite(pager.list, pager.i + 1); });
+  $('#results-expand').addEventListener('click', () => {
+    listOpen = true; drawLayout();
+    const pick = $('#find-results button'); (pick || $('#results-collapse')).focus();
+  });
+  $('#results-collapse').addEventListener('click', () => { listOpen = false; drawLayout(); $('#results-expand').focus(); });
   const SUMMARY_EMPTY = $('#summary-body').innerHTML;
 
   /* The summary takes the filters panel's place; the filters are hidden (not just covered), so nothing under it
@@ -1138,18 +1213,19 @@
       ['Renters paying 30%+', t.rentBurdenPct == null ? '—' : t.rentBurdenPct + '%'], ['Renters paying 50%+', t.severeBurdenPct == null ? '—' : t.severeBurdenPct + '%']] : [];
     const dl = (rs) => `<dl>${rs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
-    body.innerHTML = dl(rows) + `<ul class="flags" aria-label="Site flags">${flags}</ul>`
-      + `<h3 class="near-h"><span class="h-tile">${icon('pin')}</span> Within ½ Mile <span class="pill">by road</span></h3>`
+    /* Three groups: one column in order, or at double width the place list beside the rest (styles.css). */
+    body.innerHTML = '<div class="sum-grid"><div class="sum-a">' + dl(rows) + `<ul class="flags" aria-label="Site flags">${flags}</ul></div>`
+      + `<div class="sum-near"><h3 class="near-h"><span class="h-tile">${icon('pin')}</span> Within ½ Mile <span class="pill">by road</span></h3>`
       + (route ? `<label class="switch"><input type="checkbox" role="switch" id="shed-show" checked><span class="switch-track" aria-hidden="true"></span> Show ½-mile road shed on map</label>`
         : '<p class="hint">The county street service did not respond, so distances by road are unavailable.</p>')
       + (nPlaces ? `<div class="near-search">${icon('search')}<input type="search" id="near-q" autocomplete="off" spellcheck="false"`
         + ` placeholder="Search places by name…" aria-label="Search places within ½ mile" aria-controls="near-list" aria-describedby="near-status"></div>`
         + '<p id="near-status" class="sr-only" aria-live="polite"></p>' : '')
-      + `<ul class="acc-list" id="near-list">${accHtml}</ul>`
-      + `<h3>${icon('car')} Access</h3><p class="hint access-sub">Within ½ Mile</p>${dl(access)}`
+      + `<ul class="acc-list" id="near-list">${accHtml}</ul></div>`
+      + `<div class="sum-b"><h3>${icon('car')} Access</h3><p class="hint access-sub">Within ½ Mile</p>${dl(access)}`
       + (t ? `<h3>${icon('bars')} Census Tract ${esc(t.tract)} <span class="hint-inline">(ACS 5-year)</span></h3>${dl(acsRows)}` : '')
       + '<p class="note-card">' + icon('info') + '<span>Flags are tested at a point inside the parcel. Distances run along the county street centerline, from where the site and each place meet their nearest road, leaving out limited-access highways and ramps. Confirm zoning and flood status with the municipality and FEMA before any decision.</span></p>'
-      + `<div class="result-tools"><button type="button" id="summary-print">${icon('print')} Print Summary</button></div>`;
+      + `<div class="result-tools"><button type="button" id="summary-print">${icon('print')} Print Summary</button></div></div></div>`;
     $('#summary-print').addEventListener('click', () => printPage(true));
     if (route) {
       const shape = shedShape(route);
@@ -1404,7 +1480,8 @@
     ]],
     ['Delaware Valley Regional Planning Commission (DVRPC)', [
       ['rail', 'Passenger rail stations', 'Delaware Valley Regional Planning Commission', 'Rail filter, map layer, Access and fit score'],
-      ['bus', 'SEPTA transit routes, Spring 2026', 'SEPTA; republished by the Delaware Valley Regional Planning Commission', 'Bus routes map layer'],
+      ['railLines', 'Passenger rail lines', 'Delaware Valley Regional Planning Commission', 'Rail lines map layer'],
+      ['bus', 'SEPTA transit routes, Spring 2026', 'SEPTA; republished by the Delaware Valley Regional Planning Commission', 'Bus routes map layer (rail and trolley routes left out)'],
       ['busStops', 'SEPTA transit stops, Spring 2026', 'SEPTA; republished by the Delaware Valley Regional Planning Commission', 'Map layer, Access and fit score'],
     ]],
     ['U.S. Department of Agriculture (USDA)', [
@@ -1710,7 +1787,7 @@
       land: [['Land area', num(area) + ' acres'], ['Vacant land (2025)', vac ? `${num(vac.length)} parcels · ${num(vacAc, 1)} acres` : '—'],
         ['Vacant acres with public sewer', vacSewer == null ? '—' : num(vacSewer, 1)], ['Brownfields (EPA)', c(pts('brownfields') && pts('brownfields').length)]],
       housing: [['LIHTC properties', lihtc ? `${lihtc.length} · ${num(sum(lihtc, 'LI_UNITS'))} low-income units` : '—'],
-        ['HOME activities', home ? `${home.length} · ${num(sum(home, 'TOTAL_HOME_UNITS'))} units · ${usd(sum(home, 'TOTAL_HOME_FUND'))}` : '—'],
+        ['HOME projects', home ? `${home.length} · ${num(sum(home, 'TOTAL_HOME_UNITS'))} units · ${usd(sum(home, 'TOTAL_HOME_FUND'))}` : '—'],
         ['County-invested projects', inv ? `${inv.length} · ${num(sum(inv, 'Number_of_Units'))} units` : '—']],
       elig: [['Area in Opportunity Zones', pct(coverage('oz'))], ['Area in QCTs (2026)', pct(coverage('qct'))], ['Area in DDAs (2026)', pct(coverage('dda'))]],
       need: [['Census tracts', String(tracts.length)], ['Renters paying 30%+ of income', pct(burden)],

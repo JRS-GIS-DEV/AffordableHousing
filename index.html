@@ -141,7 +141,10 @@
   <aside id="results" class="results col brand-panel" aria-labelledby="results-title">
     <div class="col-head">
       <h2><svg class="ico" aria-hidden="true" focusable="false"><use id="results-icon" href="assets/icons.svg#i-chart"/></svg> <span id="results-title">Sites Found</span></h2>
+      <button type="button" id="results-collapse" class="icon-btn" aria-label="Collapse Sites Found"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-right"/></svg></button>
     </div>
+    <!-- While stepping through found sites, the list folds to this strip; the button opens it again. -->
+    <button type="button" id="results-expand" class="results-expand" aria-expanded="false" aria-controls="results-find"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-left"/></svg><span>Sites Found <span id="results-expand-n"></span></span></button>
     <div id="results-find" class="col-body">
       <div id="find-status" class="status" role="status" aria-live="polite"></div><div id="find-results"></div><p class="empty-state"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"/></svg><span>Set the filters on the left and press <strong>Find Sites</strong>.</span></p>
     </div>
