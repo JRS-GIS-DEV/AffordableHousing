@@ -111,6 +111,8 @@
     if (/^\d/.test(w)) return /^\d+(ST|ND|RD|TH)$/.test(u) ? w.toLowerCase() : u;   // 2nd, but 12B and #104 as written
     return (u[0] + w.slice(1).toLowerCase()).replace(/^(Mc|O')([a-z])/, (m, a, b) => a + b.toUpperCase());   // McKean, O'Neill
   }));
+  /* Place names in all capitals read in normal case too; a name already in mixed case is left as its source wrote it. */
+  const nameCase = (v) => (v && /[A-Z]/.test(v) && v === String(v).toUpperCase() ? addr(v) : v);
   /* Icons come from the traced sprite (assets/icons.svg, built by scripts/trace). */
   const icon = (name) => `<svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-${name}"/></svg>`;
   const num = (v, d = 0) => (v == null || !Number.isFinite(+v) ? '—' : (+v).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }));
@@ -508,6 +510,14 @@
   /* ---------- Map ---------- */
   /* zoomSnap 0.25 lets the opening view fill the map instead of falling back a whole zoom step. */
   const map = L.map('map', { zoomControl: false, minZoom: 9, maxZoom: 20, zoomSnap: 0.25, preferCanvas: false });
+  /* Map popups dock at the top right of the window, under the banner, where the app's windows open too, instead of
+     over the point clicked. Leaflet still opens, fills and closes them; this only moves them out of the map pane
+     (whose transform would pin a fixed element to the map) and switches off positioning and auto-pan. Leaflet 1.9.4
+     internals: re-check on a Leaflet upgrade. The dock carries leaflet-container so Leaflet's popup CSS applies. */
+  const popupDock = document.createElement('div');
+  popupDock.className = 'leaflet-container popup-dock';
+  document.body.append(popupDock);
+  L.Popup.include({ getPane: () => popupDock, _updatePosition() {}, _animateZoom() {}, _adjustPan() {} });
   map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
   L.control.zoom({ position: 'topleft', zoomInText: icon('plus'), zoomOutText: icon('minus') }).addTo(map);
   L.control.scale({ position: 'bottomleft', metric: false }).addTo(map);
@@ -704,7 +714,7 @@
     { id: 'munis', group: 'Context', label: 'Municipal boundaries', data: 'munis', pane: 'bounds', on: true,
       style: { color: C.cobalt, weight: 1.2, opacity: 0.75, fill: false } },
     { id: 'parcels', group: 'Context', label: 'Parcels', kind: 'bbox', minZoom: 16, url: SRC.parcels, outFields: 'TAXPIN', pane: 'parcels', on: true,
-      style: { color: '#4d4d4d', weight: 0.7, opacity: 0.7, fill: false } },
+      style: { color: '#4d4d4d', weight: 0.7, opacity: 0.3, fill: false } },
   ];
   const byId = Object.fromEntries(LAYERS.map((d) => [d.id, d]));
 
@@ -807,6 +817,8 @@
     if (v == null) return { color: '#ffffff', weight: 0.5, fillColor: '#d9d9d9', fillOpacity: 0.4 };
     let k = 0;
     while (k < 4 && v >= acsBreaks[k]) k++;
+    // Unreliable for this figure (CV over the cutoff, build-acs.js): lighter, with a dotted edge.
+    if (f.properties.rel && f.properties.rel[acsVar] === 'l') return { color: '#41505a', weight: 1, dashArray: '2 3', fillColor: ACS_RAMP[k], fillOpacity: 0.28 };
     return { color: '#ffffff', weight: 0.5, fillColor: ACS_RAMP[k], fillOpacity: 0.62 };
   }
 
@@ -885,7 +897,8 @@
     const b = acsBreaks;
     const items = [[ACS_RAMP[0], 'under ' + f(b[0])], [ACS_RAMP[1], f(b[0]) + ' – ' + f(b[1])], [ACS_RAMP[2], f(b[1]) + ' – ' + f(b[2])],
       [ACS_RAMP[3], f(b[2]) + ' – ' + f(b[3])], [ACS_RAMP[4], f(b[3]) + ' and up'], ['#d9d9d9', 'no estimate']];
-    def.legend.innerHTML = legendList(items).innerHTML;
+    def.legend.innerHTML = legendList(items).innerHTML + '<li><i class="lg-low"></i>unreliable estimate (CV over '
+      + num(((D.acs && D.acs.metadata.cv) || { low: 30 }).low) + '%)</li>';
   }
 
   /* Groups collapse; the closed ones are remembered in this browser. */
@@ -993,12 +1006,90 @@
   /* The summary's Within ½ Mile groups: layer, heading, each place's name, and its second line (units). A group
      with a second line lists its places as cards; one without, as compact rows. */
   const NEAR_GROUPS = [
-    ['lihtc', 'LIHTC', (p) => p.PROJECT, (p) => `${num(p.LI_UNITS)} low-income units`],
-    ['home', 'HOME', (p) => p.NAME || addr(p.ADDRESS), (p) => `${num(p.TOTAL_HOME_UNITS)} units`],
-    ['invested', 'County-Invested', (p) => p.Project_Name, (p) => `${num(p.Number_of_Units)} units`],
-    ['brownfields', 'Brownfields', (p) => p.primary_name, null],
+    ['lihtc', 'LIHTC', (p) => nameCase(p.PROJECT), (p) => `${num(p.LI_UNITS)} low-income units`],
+    ['home', 'HOME', (p) => nameCase(p.NAME) || addr(p.ADDRESS), (p) => `${num(p.TOTAL_HOME_UNITS)} units`],
+    ['invested', 'County-Invested', (p) => nameCase(p.Project_Name), (p) => `${num(p.Number_of_Units)} units`],
+    ['brownfields', 'Brownfields', (p) => nameCase(p.primary_name), null],
   ];
   const sitesN = (n) => `${num(n)} ${n === 1 ? 'site' : 'sites'}`;
+
+  /* An ACS figure with its margin of error, marked when its CV says the estimate is shaky. scripts/build-acs.js
+     writes the margins (t.moe) and levels (t.rel: 'c' use with caution, 'l' unreliable) and the CV cutoffs. */
+  const REL_WORD = { c: 'Use with caution', l: 'Unreliable' };
+  function acsVal(t, k) {
+    const v = t[k];
+    if (v == null) return '—';
+    const isPct = k.endsWith('Pct');
+    const fmt = isPct ? (x) => num(x, 1) + '%' : k === 'renterHH' ? (x) => num(x) : (x) => usd(x);
+    if (!t.moe) return fmt(v);
+    const m = t.moe[k], lv = t.rel && t.rel[k];
+    const margin = typeof m === 'number' ? '± ' + (isPct ? num(m, 1) + ' pts' : fmt(m))
+      : m === 'open' ? 'open-ended median' : 'no margin published';
+    return `<span class="acs-v${lv === 'l' ? ' is-low' : ''}">${fmt(v)}</span> <span class="moe">${margin}</span>`
+      + (lv ? `<span class="rel">${icon('warning')}${REL_WORD[lv]}</span>` : '');
+  }
+
+  /* The eye icon's tip: how reliability is judged. It sits to the right of the summary column, over the map, so it
+     never covers the figures it explains; on a narrow screen, below the icon. It stays open while the pointer is on
+     it, closes with Escape (WCAG 1.4.13), and a click or tap opens it. */
+  const methodTip = document.createElement('div');
+  methodTip.id = 'acs-method-tip';
+  methodTip.className = 'method-tip';
+  methodTip.setAttribute('role', 'tooltip');
+  methodTip.hidden = true;
+  document.body.append(methodTip);
+  let tipBtn = null, tipTimer = 0;
+  function methodHtml() {
+    const md = (D.acs && D.acs.metadata) || {};
+    const cv = { caution: num((md.cv && md.cv.caution) ?? 15), low: num((md.cv && md.cv.low) ?? 30) };   // numbers only: this is innerHTML
+    const yr = Number(md.vintage), yrs = Number.isInteger(yr) ? `${yr - 4}–${yr}` : '';
+    return `<h4>${icon('eye')} How reliability is judged</h4>`
+      + `<p>Census tract figures are American Community Survey ${yrs} 5-year estimates. The ACS is a sample survey, so each figure`
+      + ' carries a margin of error at 90% confidence, shown as ±.</p>'
+      + '<p>Each figure is rated by its <strong>coefficient of variation</strong> (CV): its standard error (the margin ÷ 1.645) as a share of the estimate.</p>'
+      + `<ul><li><strong>Reliable</strong>: CV under ${cv.caution}%. No mark.</li>`
+      + `<li><strong>Use with caution</strong>: CV ${cv.caution}–${cv.low}%.</li>`
+      + `<li><strong>Unreliable</strong>: CV over ${cv.low}%, an estimate of zero, or no published margin. The figure is dimmed.</li></ul>`
+      + '<p>Shares (renters paying 30%+ or 50%+, homes rented) are built from several Census counts; their margins use the Census Bureau\'s'
+      + ' formulas for derived proportions. A median in the top or bottom bracket has no margin and is marked use with caution.</p>'
+      + '<p>Small tracts and small groups are the least reliable: rent burden for a single tract rarely rates reliable.'
+      + ' On the map, tracts whose shown figure is unreliable are drawn lighter with a dotted edge.</p>';
+  }
+  function showTip(btn) {
+    clearTimeout(tipTimer);
+    tipBtn = btn;
+    methodTip.innerHTML = methodHtml();
+    methodTip.hidden = false;
+    const col = btn.closest('.col') || btn, cr = col.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    const tw = methodTip.offsetWidth, th = methodTip.offsetHeight, gap = 12;
+    const side = cr.right + gap + tw <= innerWidth - 8;
+    methodTip.classList.toggle('is-side', side);
+    const left = side ? cr.right + gap : Math.max(8, Math.min(br.right - tw, innerWidth - tw - 8));
+    const top = Math.max(8, Math.min(side ? br.top - 10 : br.bottom + 8, innerHeight - th - 8));
+    methodTip.style.left = left + 'px';
+    methodTip.style.top = top + 'px';
+    methodTip.style.setProperty('--arrow-y', Math.max(10, Math.min(br.top + br.height / 2 - top, th - 10)) + 'px');   // points at the eye
+    btn.setAttribute('aria-expanded', 'true');
+  }
+  function hideTip(now) {
+    clearTimeout(tipTimer);
+    const go = () => { methodTip.hidden = true; if (tipBtn) tipBtn.setAttribute('aria-expanded', 'false'); tipBtn = null; };
+    if (now) go(); else tipTimer = setTimeout(go, 200);
+  }
+  document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.info-eye'); if (b) showTip(b); });
+  document.addEventListener('mouseout', (e) => { if (e.target.closest && e.target.closest('.info-eye')) hideTip(); });
+  document.addEventListener('focusin', (e) => { if (e.target.classList && e.target.classList.contains('info-eye')) showTip(e.target); });
+  document.addEventListener('focusout', (e) => { if (e.target.classList && e.target.classList.contains('info-eye')) hideTip(); });
+  document.addEventListener('click', (e) => {   // a tap opens it (a tap also fires mouseover, so no toggle); a tap elsewhere closes it
+    const b = e.target.closest && e.target.closest('.info-eye');
+    if (b) showTip(b);
+    else if (!methodTip.hidden && !methodTip.contains(e.target)) hideTip(true);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !methodTip.hidden) hideTip(true); });
+  document.addEventListener('scroll', () => { if (!methodTip.hidden) hideTip(true); }, true);
+  window.addEventListener('resize', () => { if (!methodTip.hidden) hideTip(true); });
+  methodTip.addEventListener('mouseenter', () => clearTimeout(tipTimer));
+  methodTip.addEventListener('mouseleave', () => hideTip());
 
   /* The ½-mile shed on the map: the reachable roads as an area, and the accordion's places in it, drawn whether or
      not their layers are on. Opening an accordion group blinks that group's points. */
@@ -1204,8 +1295,8 @@
       const def = byId[k], n = fs ? fs.length : null;
       const head = `<span class="acc-sym" aria-hidden="true">${shapeSvg(def.shape, def.fill, def.stroke || '#ffffff', 14)}</span>`
         + `<span class="acc-label">${esc(label)}</span><span class="acc-n" data-total="${n == null ? '' : sitesN(n)}">${n == null ? 'Unavailable' : n ? sitesN(n) : '0'}</span>`;
-      if (!n) return `<li class="acc is-empty" data-cat="${k}"><div class="acc-head">${head}`
-        + `<span class="acc-sub">${n == null ? 'Not available right now' : 'No sites within radius'}</span></div></li>`;
+      if (!n) return `<li class="acc is-empty" data-cat="${k}"><div class="acc-head">${head}`   // an empty group: its 0 badge says it
+        + (n == null ? '<span class="acc-sub">Not available right now</span>' : '') + '</div></li>';
       const places = fs.map(([f, d], i) => {
         const p = f.properties, nm = esc(name(p) || def.label), mi = `<span class="mi">${num(d, 2)} mi</span>`;
         const main = sub ? `<span class="place-name">${nm}</span><span class="place-sub">${esc(sub(p))} · ${mi}</span>`
@@ -1228,16 +1319,19 @@
         : `<li class="access-row">${inner}</li>`;
     }).join('');
     const t = tract && tract.properties;
-    const acsRows = t ? [['Median household income', usd(t.medIncome)], ['Median gross rent', usd(t.medRent)],
-      ['Renter households', `${num(t.renterHH)} (${t.renterPct == null ? '—' : t.renterPct + '%'} of homes)`],
-      ['Renters paying 30%+', t.rentBurdenPct == null ? '—' : t.rentBurdenPct + '%'], ['Renters paying 50%+', t.severeBurdenPct == null ? '—' : t.severeBurdenPct + '%']] : [];
+    const acsRows = t ? [['Median household income', acsVal(t, 'medIncome')], ['Median gross rent', acsVal(t, 'medRent')],
+      ['Renter households', acsVal(t, 'renterHH')], ['Share of homes rented', acsVal(t, 'renterPct')],
+      ['Renters paying 30%+', acsVal(t, 'rentBurdenPct')], ['Renters paying 50%+', acsVal(t, 'severeBurdenPct')]] : [];
+    const acsMarked = t && t.rel && Object.keys(t.rel).length;
     const dl = (rs) => `<dl>${rs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
     /* One column in order; at double width, Access and Census Tract side by side and the rest full width (styles.css). */
     body.innerHTML = '<div class="sum-grid"><div class="sum-a">' + dl(rows.slice(0, 4)) + dl(rows.slice(4)) + '</div>'
       + (flags ? `<ul class="flags sum-flags" aria-label="Site flags">${flags}</ul>` : '')
       + `<div class="sum-access"><h3>${icon('car')} Access <span class="hint-inline">(within ½ mile)</span></h3><ul class="access-list">${access}</ul></div>`
-      + (t ? `<div class="sum-census"><h3>${icon('bars')} Census Tract ${esc(t.tract)} <span class="hint-inline">(ACS 5-year)</span></h3>${dl(acsRows)}</div>` : '')
+      + (t ? `<div class="sum-census"><h3>${icon('bars')} Census Tract ${esc(t.tract)} <span class="hint-inline">(ACS 5-year)</span>`
+        + `<button type="button" class="info-eye" aria-label="How reliability is judged" aria-describedby="acs-method-tip">${icon('eye')}</button></h3>${dl(acsRows)}`
+        + `<p class="hint acs-key">Figures are survey estimates ± their margin of error.${acsMarked ? ' Marked figures have a wide margin; see the eye icon for how they are judged.' : ''}</p></div>` : '')
       + `<div class="sum-near"><h3 class="near-h"><span class="h-tile">${icon('pin')}</span> Within ½ Mile <span class="pill">by road</span></h3>`
       + (route ? '' : '<p class="hint">The county street service did not respond, so distances by road are unavailable.</p>')
       + (nPlaces ? `<div class="near-search">${icon('search')}<input type="search" id="near-q" autocomplete="off" spellcheck="false"`
@@ -1789,6 +1883,7 @@
     const wSum = w.reduce((a, t) => a + t.properties.renterHH, 0);
     const burden = wSum ? w.reduce((a, t) => a + t.properties.rentBurdenPct * t.properties.renterHH, 0) / wSum : null;
     const incomes = tracts.map((t) => t.properties.medIncome).filter((v) => v != null);
+    const shaky = w.filter((t) => t.properties.rel && t.properties.rel.rentBurdenPct === 'l').length;
     const c = (v) => (v == null ? '—' : num(v));
     const pct = (v) => (v == null ? '—' : num(v, 1) + '%');
 
@@ -1810,7 +1905,9 @@
       + table('Land', rows.land) + table('Affordable housing already here', rows.housing) + table('Funding eligibility', rows.elig)
       + table('Housing need (ACS 5-year)', rows.need) + table('Access', rows.access)
       + `<div class="result-tools"><button type="button" class="primary" id="m-csv">${icon('download')} Export CSV</button><button type="button" id="m-print">${icon('print')} Print Profile</button></div>`
-      + `<p class="note-card">${icon('info')}<span>Tract figures use tracts whose interior point is in the municipality; the cost-burden share is weighted by renter households.</span></p>`;
+      + `<p class="note-card">${icon('info')}<span>Tract figures use tracts whose interior point is in the municipality; the cost-burden share is weighted by renter households.`
+      + (shaky ? ` ${shaky} of those ${w.length} tracts have an unreliable cost-burden estimate on their own; pooled, the figure is steadier, but no margin is computed for it.` : '')
+      + '</span></p>';
     $('#m-csv').addEventListener('click', () => downloadCsv(`${name.replace(/[^A-Za-z0-9]+/g, '-')}-profile.csv`,
       [['municipality', 'section', 'measure', 'value'], ...Object.entries(rows).flatMap(([sec, rs]) => rs.map(([k, v]) => [name, sec, k, v]))]));
     $('#m-print').addEventListener('click', () => printPage(false));

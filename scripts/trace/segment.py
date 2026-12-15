@@ -44,6 +44,8 @@ ICONS = {
     'layers-visible': (753, 463, 875, 581), 'comment': (756, 601, 866, 707),
 }
 INVERT = {'search': (262, 772, 352, 858)}    # white glyph on the filled search button: trace the light pixels
+# Glyphs cut out of a bigger icon: only shapes clear of the box edge are kept, which drops the neighbours' slivers.
+ISOLATE = {'eye': (826, 514, 873, 579)}       # the eye from layers-visible
 
 # Landscape colour classes (sheet RGB) and the order they stack, back to front.
 CLASSES = {'white': (245, 245, 245), 'light': (135, 195, 240), 'mid': (10, 96, 186), 'navy': (0, 40, 96), 'gold': (242, 178, 8)}
@@ -69,6 +71,12 @@ def main():
         save(ink[t:b, l:r].copy(), name, manifest, [t, l, b, r])
     for name, (t, l, b, r) in INVERT.items():
         save((255 - ink[t:b, l:r]).astype(np.uint8), name, manifest, [t, l, b, r])
+    for name, (t, l, b, r) in ISOLATE.items():
+        crop = ink[t:b, l:r].copy()
+        lab, _ = nd.label(crop < 200)
+        edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+        crop[np.isin(lab, list(edge))] = 255
+        save(crop, name, manifest, [t, l, b, r])
 
     # Landscape: the one big ink blob in the bottom right, kept apart from the row-5 icons by labelling.
     painted = ink < 200

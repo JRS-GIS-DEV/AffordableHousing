@@ -46,6 +46,11 @@ function readKey() {
   return '';
 }
 
+/* Reliability: the coefficient of variation, CV = (MOE / 1.645) / estimate, the standard error as a share of the
+   estimate. Under CAUTION% reads as reliable; CAUTION-LOW% as use with caution; over LOW%, a zero estimate or no
+   published margin as unreliable. The app reads these cutoffs from the file's metadata. */
+const CV = { caution: 15, low: 30 };
+
 /* Census sentinels (-666666666 and friends) and blanks mean "no estimate". */
 function num(v) {
   const n = Number(v);
@@ -53,8 +58,33 @@ function num(v) {
 }
 const pct = (a, b) => (a == null || !b ? null : Math.round((1000 * a) / b) / 10);
 
+/* A margin of error. -555555555 marks an estimate controlled to be exact (margin 0); -333333333 a median in an
+   open-ended top or bottom interval, which has no margin but is flagged "open"; other sentinels, no margin. */
+function moe(v) {
+  const n = Number(v);
+  if (n === -555555555) return 0;
+  if (n === -333333333) return 'open';
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+const rss = (...ms) => (ms.every((m) => typeof m === 'number') ? Math.sqrt(ms.reduce((a, m) => a + m * m, 0)) : null);
+/* Margin of a proportion num/den (a share of the whole), per the Census Bureau's ACS handbook; when the term under
+   the root goes negative, the ratio formula (+) is used instead, as the handbook directs. */
+function moeProp(num, den, mNum, mDen) {
+  if (num == null || !den || typeof mNum !== 'number' || typeof mDen !== 'number') return null;
+  const p = num / den, under = mNum * mNum - p * p * mDen * mDen;
+  return Math.sqrt(under >= 0 ? under : mNum * mNum + p * p * mDen * mDen) / den;
+}
+/* 'c' use with caution, 'l' unreliable, undefined reliable. */
+function level(est, m) {
+  if (m === 'open') return 'c';
+  if (est == null) return undefined;          // no estimate at all: shown as "—", nothing to mark
+  if (m == null || est === 0) return 'l';
+  const cv = (100 * m) / 1.645 / Math.abs(est);
+  return cv > CV.low ? 'l' : cv > CV.caution ? 'c' : undefined;
+}
+
 async function fetchAcs(year, key) {
-  const url = `https://api.census.gov/data/${year}/acs/acs5?get=NAME,${Object.keys(VARS).join(',')}`
+  const url = `https://api.census.gov/data/${year}/acs/acs5?get=NAME,${Object.keys(VARS).flatMap((c) => [c, c.replace(/E$/, 'M')]).join(',')}`
     + `&for=tract:*&in=state:${STATE}%20county:${COUNTY}&key=${encodeURIComponent(key)}`;
   const res = await fetch(url);
   if (!res.ok) return null;          // the vintage isn't published yet (or the key was refused)
@@ -78,6 +108,35 @@ async function fetchTracts() {
   return j.features;
 }
 
+/* Each figure's margin (in its own units: dollars, households, percentage points) and its reliability level.
+   Sums take the root of the summed squares; shares use moeProp. Only levels other than reliable are stored. */
+function reliability(v, m, computed, burdened) {
+  const mComputed = rss(m.rentTotal, m.rentNC);
+  const mBurdened = rss(m.rent30, m.rent35, m.rent40, m.rent50);
+  const share = (n, d, mn, md) => { const x = moeProp(n, d, mn, md); return x == null ? null : 100 * x; };
+  const ratio = (n, d) => (n == null || !d ? null : (100 * n) / d);
+  const est = {
+    medIncome: v.medIncome, medRent: v.medRent, renterHH: v.renterOcc,
+    renterPct: ratio(v.renterOcc, v.occupied),
+    rentBurdenPct: ratio(burdened, computed),
+    severeBurdenPct: ratio(v.rent50, computed),
+  };
+  const margins = {
+    medIncome: m.medIncome, medRent: m.medRent, renterHH: m.renterOcc,
+    renterPct: share(v.renterOcc, v.occupied, m.renterOcc, m.occupied),
+    rentBurdenPct: share(burdened, computed, mBurdened, mComputed),
+    severeBurdenPct: share(v.rent50, computed, m.rent50, mComputed),
+  };
+  const moeOut = {}, rel = {};
+  for (const k of Object.keys(est)) {
+    const x = margins[k];
+    moeOut[k] = typeof x === 'number' ? (k.endsWith('Pct') ? Math.round(x * 10) / 10 : Math.round(x)) : x ?? null;
+    const lv = level(est[k] == null ? null : est[k], x);
+    if (lv) rel[k] = lv;
+  }
+  return { moe: moeOut, rel };
+}
+
 async function main() {
   const key = readKey();
   if (!key) { console.error('No CENSUS_API_KEY in the environment or .env'); process.exit(1); }
@@ -99,8 +158,11 @@ async function main() {
   let matched = 0;
   const features = tracts.map((f) => {
     const r = byGeoid.get(f.properties.GEOID);
-    const v = {};
-    if (r) { matched++; for (const [code, name] of Object.entries(VARS)) v[name] = num(r[code]); }
+    const v = {}, m = {};
+    if (r) {
+      matched++;
+      for (const [code, name] of Object.entries(VARS)) { v[name] = num(r[code]); m[name] = moe(r[code.replace(/E$/, 'M')]); }
+    }
     const computed = v.rentTotal != null && v.rentNC != null ? v.rentTotal - v.rentNC : null;
     const burdened = [v.rent30, v.rent35, v.rent40, v.rent50].every((x) => x != null)
       ? v.rent30 + v.rent35 + v.rent40 + v.rent50 : null;
@@ -116,6 +178,7 @@ async function main() {
         rentBurdenPct: pct(burdened, computed),   // paying 30%+ of income on rent
         severeBurdenPct: pct(v.rent50, computed), // paying 50%+
         renterHH: v.renterOcc ?? null,
+        ...reliability(v, m, computed, burdened),
       },
     };
   });
@@ -125,6 +188,7 @@ async function main() {
     metadata: {
       source: `U.S. Census Bureau, ACS ${year - 4}-${year} 5-year estimates, tables B19013, B25064, B25003, B25070`,
       vintage: year,
+      cv: CV,
       built: new Date().toISOString().slice(0, 10),
     },
     features,
