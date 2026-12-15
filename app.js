@@ -1302,7 +1302,9 @@
     const dl = (rs) => `<dl>${rs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
     /* One column in order; at double width, Within ½ Mile full width, then Access and Census Tract side by side (styles.css). */
-    body.innerHTML = '<div class="sum-grid"><div class="sum-a">' + dl(rows.slice(0, 4)) + dl(rows.slice(4)) + '</div>'
+    body.innerHTML = '<div class="sum-grid"><div class="sum-a">'
+      + `<section class="sum-sec"><h3>${icon('pin')} Site Information</h3>${dl(rows.slice(0, 4))}</section>`
+      + `<section class="sum-sec"><h3>${icon('home')} Parcel Details</h3>${dl(rows.slice(4))}</section></div>`
       + (flags ? `<ul class="flags sum-flags" aria-label="Site flags">${flags}</ul>` : '')
       + `<div class="sum-near"><h3 class="near-h"><span class="h-tile">${icon('pin')}</span> Within ½ Mile <span class="pill">by road</span></h3>`
       + (route ? '' : '<p class="hint">The county street service did not respond, so distances by road are unavailable.</p>')
