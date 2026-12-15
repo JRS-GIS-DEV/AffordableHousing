@@ -2,6 +2,28 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-15 — Summary layout, Access blink rows, boxed places, How to Use
+
+**Goal:** Tighten the double-width site summary and add a How to Use window.
+
+**Changes:**
+- Sites Found: only Vacant Sites and Total Acres. Summary: details in two columns, chips that apply only, Access beside Census Tract, then Within ½ Mile and the note full width.
+- Access rows are full-width buttons that blink their places (markers built into the shed on first click). Census rows share the layout. Within ½ Mile: every place boxed, no bullets; pin always shown; road-shed switch removed.
+- How to Use window, left of Data Sources; static text in `index.html`.
+
+**Commits:**
+- `0ed500d` feat(summary): site summary layout, Access blink rows, How to Use window
+
+**Usage & cost:** Estimated cost $3.50; Total duration (API) 6m 11s; Total duration (wall) 1h 45m 38s; Total code changes 1 line added, 9 lines removed; claude-opus-5-5: 7.8k input, 38.9k output, 8.7m cache read, 119.2k cache write ($3.50); claude-haiku-5-5: 1.2k input, 229 output, 0 cache read, 0 cache write ($0.0002); Prompt cache 61 requests, 98% of input tokens from cache, no misses. Session 19% used; week 32% used.
+
+**Derivation:**
+- **Withdrawn:** Access counts first blinked only from the number, keeping the hover list of places; Jon had the hover list removed and the whole row made the button. The road-shed switch is gone too, so the shed always shows.
+- Pin button went 1.8 → 2.2rem (icon 1.1 → 1.45rem) at Jon's request, then to 1.9rem with places boxed, so one-line boxes stay slim; icon kept, still over the 24px target minimum.
+- Jon asked whether the summary's size and spacing are ADA-driven: they aren't; only targets (2.5.8, 24px) are.
+
+**Follow-ups:**
+- "Make Vacant Sites and Total Acres dynamic" is unanswered: they already follow the search. Nothing verified in a browser.
+
 ## 2026-12-15 — Rail lines, bus routes, one point per project, double-width review
 
 **Goal:** Fix transit layers, stop the site summary double counting housing, and give the summary room while stepping through found sites.

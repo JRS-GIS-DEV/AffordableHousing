@@ -2,6 +2,19 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-15 (afternoon)
+
+- **How to Use:** a new button, left of Data Sources, opens a guide to
+  looking up a site, finding sites, municipality profiles and the map.
+- **Sites Found:** shows just Vacant Sites and Total Acres.
+- **A tidier Site Summary:** the site details sit in two columns, and only
+  the chips that apply are shown. Access and Census Tract sit side by side,
+  with the label at the left and the figure at the right of each row.
+- **Click an Access row to see it on the map:** click anywhere on a row,
+  such as Bus stops, and those places blink on the map.
+- **Within ½ Mile:** each place sits in its own box, and its pin is always
+  showing. The road shed is always on the map.
+
 ## 2026-12-15
 
 - **Rail lines on the map:** a new **SEPTA rail and Metro lines** layer,
