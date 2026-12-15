@@ -2,6 +2,18 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-15 (night)
+
+- **Data Sources window redesigned:** a dataset count, a search box, category
+  tabs and tables you can sort by any column. Each dataset has its own icon,
+  and last-updated dates show as tags.
+- **Map pop-ups are larger**, with bigger text and a bigger close button, and
+  every pop-up has a **Google Street View** link. On brownfields it sits at
+  the right of the EPA record link.
+- **How to Use, Data Sources and Fit Score Method open centred** on the screen.
+- **Site Summary spacing:** Site Information, Parcel Details and Census Tract
+  no longer touch the card edges and dividing line.
+
 ## 2026-12-15 (evening)
 
 - **Site Summary restyled:** the panel's header and bottom edge carry the

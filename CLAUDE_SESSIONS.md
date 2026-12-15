@@ -2,6 +2,27 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-15 — Bigger pop-ups with Street View, centred windows, Data Sources redesign with traced icons
+
+**Goal:** Pad the summary's lists, enlarge map pop-ups and add Street View, centre the header windows, and rebuild Data Sources to Jon's mock with icons traced from his sheet.
+
+**Changes:**
+- `.summary dl` had `margin: 0` overriding the section inset (same specificity, later); now `margin-block: 0`. Pop-ups a size up (`maxWidth` 380, `minWidth` 220); a `popupopen` hook adds Street View except where brownfields build their own beside the EPA link. `.method-win` is `margin: auto`.
+- 31 dataset icons traced with potrace (`segment-datasets.py`, `trace-datasets.js`, `assets/dataset-icons.svg`); Data Sources has search, nine category tabs, sortable columns and date pills. The basemap rows got keys `basemap` and `aerial`.
+- `server.js` allowlist gained `dataset-icons.svg`; without it the icons were missing in Jon's browser.
+
+**Commits:**
+- `c625821` feat(ui): Data Sources redesign with traced icons; larger pop-ups with Street View
+
+**Usage & cost:** Estimated cost $4.77; Total duration (API) 10m 0s; Total duration (wall) 1h 10m 29s; Total code changes 260 lines added, 7 lines removed; claude-opus-5-5: 6.4k input, 58.3k output, 11.7m cache read, 155.1k cache write ($4.77); claude-haiku-5-5: 1.3k input, 17 output, 0 cache read, 0 cache write ($0.0001); Prompt cache 84 requests, 99% of input tokens from cache, no misses. Session 37% used; week 38% used.
+
+**Derivation:**
+- **Withdrawn:** Street View on every pop-up, then merged into the EPA row, then brownfields only, then every pop-up again with brownfields' at the bottom right. Jon's call at each step; the final shape is the brownfields function building its own row, the hook skipping any pop-up that already has `.sv-link`. Brownfields shown from Within ½ Mile first lacked the link because that call site didn't pass the feature (fixed, `app.js` shed markers).
+- Dataset icon paths rounded to whole units (~130-unit box at ~25px): 398 KB to 284 KB. Mock's funnel button, Sort-by menu and "Live feed" labels left out, as agreed in the plan.
+
+**Follow-ups:**
+- Check Data Sources and pop-ups in a real browser (verified only in headless screenshots).
+
 ## 2026-12-15 — Site Summary restyled to the mock: swoops, heading bands, tinted cards
 
 **Goal:** Format the Site Summary like Jon's mock (swoop, headers that pop) without adding buttons or functions; tests for filter counts were also asked for.
