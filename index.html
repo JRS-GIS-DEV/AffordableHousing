@@ -49,10 +49,21 @@
           <label class="fhead" for="f-muni"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-pin"/></svg> Municipality</label>
           <div class="fbody"><select id="f-muni"><option value="">All municipalities</option></select></div>
         </div>
-        <div class="fgroup">
-          <label class="fhead" for="f-acres"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-select-area"/></svg> Minimum Site (Acres)</label>
-          <div class="fbody"><input id="f-acres" type="number" min="0" step="0.25" value="1" inputmode="decimal"></div>
-        </div>
+        <fieldset class="fgroup">
+          <legend class="fhead"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-select-area"/></svg> Minimum Site (Acres)</legend>
+          <div class="fbody">
+            <!-- Two presets; Custom opens the box below for any value. -->
+            <div class="seg" id="f-acres-seg">
+              <label><input type="radio" name="f-acres-pick" value="1" checked><span>1+</span></label>
+              <label><input type="radio" name="f-acres-pick" value="5"><span>5+</span></label>
+              <label><input type="radio" name="f-acres-pick" value="custom" aria-controls="f-acres-custom"><span>Custom</span></label>
+            </div>
+            <div class="acres-custom" id="f-acres-custom" hidden>
+              <label for="f-acres">At least this many acres</label>
+              <input id="f-acres" type="number" min="0" step="0.25" value="1" inputmode="decimal">
+            </div>
+          </div>
+        </fieldset>
         <fieldset class="fgroup">
           <legend class="fhead"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-layers"/></svg> Zoning Category</legend>
           <div class="fbody">
@@ -144,8 +155,8 @@
       <h2><svg class="ico" aria-hidden="true" focusable="false"><use id="results-icon" href="assets/icons.svg#i-chart"/></svg> <span id="results-title">Sites Found</span></h2>
       <button type="button" id="results-collapse" class="icon-btn" aria-label="Collapse Sites Found"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-right"/></svg></button>
     </div>
-    <!-- While stepping through found sites, the list folds to this strip; the button opens it again. -->
-    <button type="button" id="results-expand" class="results-expand" aria-expanded="false" aria-controls="results-find"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-left"/></svg><span>Sites Found <span id="results-expand-n"></span></span></button>
+    <!-- The card starts folded to this strip (and folds again while stepping through found sites); the button opens it. -->
+    <button type="button" id="results-expand" class="results-expand" aria-expanded="false" aria-controls="results-find"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-chevron-left"/></svg><span><span id="results-expand-t">Sites Found</span> <span id="results-expand-n"></span></span></button>
     <div id="results-find" class="col-body">
       <div id="find-status" class="status" role="status" aria-live="polite"></div><div id="find-results"></div><p class="empty-state"><svg class="ico" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"/></svg><span>Set the filters on the left and press <strong>Find Sites</strong>.</span></p>
     </div>

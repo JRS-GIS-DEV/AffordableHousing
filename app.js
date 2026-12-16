@@ -548,7 +548,7 @@
   popupDock.className = 'leaflet-container popup-dock';
   document.querySelector('.map-wrap').append(popupDock);   // beside #map, not in a pane
   L.Popup.include({ getPane: () => popupDock, _updatePosition() {}, _animateZoom() {}, _adjustPan() {} });
-  L.Popup.mergeOptions({ maxWidth: 380, minWidth: 220 });   // Leaflet caps content at 300px; the dock's CSS max-width still wins on small maps
+  L.Popup.mergeOptions({ maxWidth: 440, minWidth: 220 });   // wide enough for the link row on one line; the dock's CSS max-width still wins on small maps
   /* Every popup's footer ends with a Google Street View link at its point (the clicked spot, for a line). Keyless Maps
      URL; Leaflet rewrites the content on each open, so the link is added once per opening. */
   map.on('popupopen', (e) => {
@@ -560,6 +560,7 @@
     a.target = '_blank'; a.rel = 'noopener noreferrer';
     a.innerHTML = icon('globe') + '<span>Google Street View</span>';
     foot.append(a);
+    e.popup._updateLayout();   // Leaflet sized the popup before the link was here: measure again so the links share a row
   });
   map.fitBounds(COUNTY_BOUNDS, { padding: [12, 12] });
   L.control.zoom({ position: 'topleft', zoomInText: icon('plus'), zoomOutText: icon('minus') }).addTo(map);
@@ -1163,16 +1164,18 @@
 
   /* The pager steps through the Sites Found list while a summary came from it; a map click or search ends it. */
   let pager = null;   // { list, i }
-  /* While stepping, the summary doubles in width and splits in two, and Sites Found folds to a strip at the right
-     edge (listOpen: opened again by hand). The map's width changes with it, so Leaflet re-measures. */
+  /* The results card starts folded to a strip at the right edge; Find Sites or a municipality profile opens it
+     (listOpen), and the strip or the card's chevron toggles it by hand. While stepping, the summary doubles in width
+     and splits in two, and the list folds again. The map's width changes with it, so Leaflet re-measures. */
   const appEl = $('.app');
   let listOpen = false;
   function drawLayout() {
     const was = appEl.className;
     appEl.classList.toggle('reviewing', !!pager);
-    appEl.classList.toggle('list-open', !!pager && listOpen);
-    $('#results-expand').setAttribute('aria-expanded', String(!!pager && listOpen));
-    if (pager) $('#results-expand-n').textContent = `(${num(pager.list.length)})`;
+    appEl.classList.toggle('list-open', listOpen);
+    $('#results-expand').setAttribute('aria-expanded', String(listOpen));
+    const n = $('#results-find').hidden ? null : pager ? pager.list.length : lastMatches.query ? lastMatches.length : null;
+    $('#results-expand-n').textContent = n == null ? '' : `(${num(n)})`;
     if (appEl.className !== was) map.invalidateSize({ pan: false });
   }
   function drawPager() {
@@ -1212,6 +1215,7 @@
   }
   function closeSummary() {
     const hadFocus = $('#summary').contains(document.activeElement);
+    if (pager) listOpen = true;   // back from stepping: the list it came from opens again
     summarySeq++; pager = null; drawPager();
     $('#summary').classList.add('is-empty'); sidePanel.hidden = false;
     $('#summary-body').innerHTML = SUMMARY_EMPTY; highlight.clearLayers();
@@ -1401,6 +1405,7 @@
   $('#summary-restart').addEventListener('click', () => {
     closeSummary();
     clearFind();
+    listOpen = false; drawLayout();
     sInput.value = ''; sList.hidden = true;
     selectTab($('#tab-find'));
     shedLayersOff();
@@ -1473,7 +1478,13 @@
     for (const v of Object.keys(RESULT_VIEWS)) $('#results-' + v).hidden = v !== view;
     $('#results-title').textContent = RESULT_VIEWS[view][0];
     $('#results-icon').setAttribute('href', 'assets/icons.svg#i-' + RESULT_VIEWS[view][1]);
+    $('#results-expand-t').textContent = RESULT_VIEWS[view][0];
+    $('#results-expand').setAttribute('aria-controls', 'results-' + view);
+    $('#results-collapse').setAttribute('aria-label', 'Collapse ' + RESULT_VIEWS[view][0]);
+    drawLayout();   // the strip's count belongs to Sites Found only
   }
+  /* Opening a view: Find Sites and a municipality profile unfold the card so their results are seen. */
+  const openResults = (view) => { listOpen = true; showResults(view); };
 
   /* ---------- Find sites ---------- */
   const matchLayer = L.geoJSON(null, { pane: 'matches', interactive: false,
@@ -1814,10 +1825,20 @@
     });
   }
 
+  /* Minimum site: presets 1 and 5 acres (about 4–11 and 22–56 estimated homes at the placeholder densities), or
+     Custom, which opens a box for any value. */
+  const acresCustom = $('#f-acres-custom');
+  const acresChoice = () => $('input[name="f-acres-pick"]:checked');
+  const acresPick = () => (acresChoice().value === 'custom' ? Math.max(0, +$('#f-acres').value || 0) : +acresChoice().value);
+  function syncAcres(focus) {
+    acresCustom.hidden = acresChoice().value !== 'custom';
+    if (focus && !acresCustom.hidden) $('#f-acres').focus();
+  }
+  $('#f-acres-seg').addEventListener('change', () => syncAcres(true));
   function readFilter() {
     const zc = [...document.querySelectorAll('#f-zoning input:checked')].map((i) => i.value);
     return {
-      muni: $('#f-muni').value, minAcres: Math.max(0, +$('#f-acres').value || 0), zoning: zc,
+      muni: $('#f-muni').value, minAcres: acresPick(), zoning: zc,
       oz: $('#f-oz').checked, qct: $('#f-qct').checked, dda: $('#f-dda').checked,
       sewer: $('#f-sewer').checked, water: $('#f-water').checked, flood: $('#f-flood').checked,
       railMi: $('#f-rail').value ? +$('#f-rail').value : null, pub: $('#f-public').checked,
@@ -1837,7 +1858,7 @@
     e.preventDefault();
     const btn = $('#find-run');
     btn.disabled = true;
-    showResults('find');
+    openResults('find');
     try {
       const sites = await prepareSites();
       const q = readFilter();
@@ -1880,7 +1901,7 @@
     } finally { btn.disabled = false; }
   });
   function clearFind() {
-    $('#find-form').reset();
+    $('#find-form').reset(); syncAcres(false);
     matchLayer.clearLayers(); lastMatches = []; $('#find-results').innerHTML = ''; status('');
   }
   $('#find-reset').addEventListener('click', clearFind);
@@ -1957,7 +1978,7 @@
     const host = $('#muni-profile');
     if (!name) { host.innerHTML = ''; return; }
     host.innerHTML = '<p class="loading">Building the profile…</p>';
-    showResults('muni');
+    openResults('muni');
     const names = ['munis', 'vacant', 'lihtc', 'home', 'invested', 'brownfields', 'oz', 'qct', 'dda', 'acs', 'sewer', ...PROFILE_ACCESS.map((a) => a[0])];
     const got = await Promise.allSettled(names.map(getData));
     const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
