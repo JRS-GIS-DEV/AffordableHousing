@@ -2,6 +2,32 @@
 
 Per-session record, newest first. Written by `/log-session`.
 
+## 2026-12-16 — GitHub Pages, methodology write-up, collapsed results card, acreage presets
+
+**Goal:** Put the app on GitHub Pages, write up the methodology, and fix the page gap, pop-up links, results card and acres filter.
+
+**Changes:**
+- Pages enabled on `JRS-GIS-DEV/AffordableHousing` (`main`, root): https://jrs-gis-dev.github.io/AffordableHousing/. The repo was already public and `.env` is ignored, so nothing new is exposed.
+- `METHODOLOGY.md`: site search, fit score, estimated homes, road shed, ACS. States that the weights are placeholders.
+- Desktop `.shell` clips overflow (page gap). Pop-ups re-measure after Street View joins. Sites Found starts folded. Minimum Site is 1+ / 5+ / Custom.
+
+**Commits:**
+- `2cda4cd` feat(ui): collapsed results card, acreage presets, one-row pop-up links
+- `3a0f779` docs: methodology write-up for site search, fit score and estimates
+
+**Usage & cost:** Estimated cost: $3.06 · Total duration (API): 6m 0s · Total duration (wall): 2h 13m 49s · Total code changes: 257 lines added, 1 line removed · claude-haiku-5-5: 1.2k input, 13 output, 0 cache read, 0 cache write ($0.0001) · claude-opus-5-5: 4.2k input, 37.4k output, 6.6m cache read, 121.5k cache write ($3.06)
+
+**Follow-ups:**
+- Jon to check the gap, pop-up width, folded card and acres buttons by eye. The element that overhung the shell was never identified.
+- Update `Inventory/App Inventory.html` with the Pages URL (offered, not answered).
+
+**Derivation:**
+- **Page gap:** the page scrolled about 250px past the shell. Rather than hunt for the overhanging element, desktop `.shell` got `overflow: clip`. `hidden` would still allow `focus()` to scroll it.
+- **Pop-up links, two attempts:** first, `maxWidth` went from 380 to 440 with `nowrap` links. It did nothing, because Leaflet fixes the width before the `popupopen` hook adds Street View. Second, `_updateLayout()` after the append. 440 stays under the dock's 28rem cap.
+- **Acres presets:** vacant land counts at 0 / 0.5 / 1 / 2 / 3 / 5 / 10 / 20 acres were 994 / 928 / 812 / 600 / 490 / 335 / 150 / 51. The first version had 1+ / 5+ / 10+ / Custom, about 4–11, 22–56 and 45–112 homes at the placeholder densities. Withdrawn as too cramped (Jon's call); 10+ dropped, since Custom covers it.
+- **Results card:** asked whether a search opens it; Jon chose open on search.
+
+
 ## 2026-12-15 — Pop-up cards, matching windows, north arrow, EPA and clinics data questions
 
 **Goal:** Rebuild pop-ups to Jon's mock, give How to Use and Fit Score the Data Sources look, and answer whether EPA's site detail and the app's data are open.

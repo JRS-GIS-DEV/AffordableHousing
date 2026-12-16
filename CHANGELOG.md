@@ -2,6 +2,17 @@
 
 All notable changes to the Affordable Housing Site Explorer, most recent first.
 
+## 2026-12-16
+
+- **Now on the web** at https://jrs-gis-dev.github.io/AffordableHousing/.
+- **Sites Found starts folded** to a strip on the right, giving the map more
+  room. Find Sites or a municipality profile opens it; the arrow folds it again.
+- **Minimum Site** is now three buttons, **1+**, **5+** and **Custom**. Custom
+  opens a box for any acreage.
+- **Pop-up links** (EPA Report, Google Street View) sit on one row.
+- Fixed a blank band that could appear under the app after opening a site.
+- **Methodology** is written up in `METHODOLOGY.md`.
+
 ## 2026-12-15 (late night)
 
 - **Map pop-ups redesigned:** a blue title band with the layer's icon and the
