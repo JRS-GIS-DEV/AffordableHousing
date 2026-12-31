@@ -438,7 +438,7 @@
       activities: rows.length };
   }
   const LOADERS = {
-    munis: () => queryAll(SRC.munis, { outFields: 'Name', maxAllowableOffset: '0.00005', geometryPrecision: '6' }),
+    munis: () => queryAll(SRC.munis, { outFields: 'Muni_Short_Name', maxAllowableOffset: '0.00005', geometryPrecision: '6' }),
     oz: () => queryAll(SRC.oz, { where: "STATE='42' AND COUNTY='091'", outFields: 'GEOID10,TRACT' }),
     qct: () => queryAll(SRC.qct, { where: "STATE='42' AND COUNTY='091'", outFields: 'GEOID,NAME' }),
     dda: async () => clipPolys(await queryAll(SRC.dda, { ...ENV, outFields: 'ZCTA5,DDA_NAME,DDA_TYPE' })),
@@ -1282,7 +1282,7 @@
     const rows = [
       ['Site address', esc(addr(address) || (parcel ? 'No address point on this parcel' : 'Map location'))],
       ['Parcel ID', parcel ? `${esc(pin || '—')}${parcel.properties.ALTERNATEID ? ' · map ' + esc(parcel.properties.ALTERNATEID) : ''}` : 'No parcel here (street, rail or water)'],
-      ['Municipality', esc(muni ? muni.properties.Name : '—')],
+      ['Municipality', esc(muni ? muni.properties.Muni_Short_Name : '—')],
       ['Total area', acres != null ? `${num(acres, 2)} acres <span class="hint-inline">(${num(acres * 43560)} sq ft)</span>` : '—'],
       ['Owner type', owner === undefined ? '—' : owner ? `Public: ${esc(owner)}` : 'Not government-owned'],
       ['Land use (2025)', luR.status === 'fulfilled' ? esc(luLabel || '—') : 'Unavailable'],
@@ -1508,7 +1508,7 @@
       const s = {
         f, xy, id: f.properties.OBJECTID,
         acres: f.properties.Acres != null ? +f.properties.Acres : acresOf(f),
-        muni: m ? m.properties.Name : 'Outside county boundary',
+        muni: m ? m.properties.Muni_Short_Name : 'Outside county boundary',
         oz: polysAt(D.oz, xy).length > 0, qct: polysAt(D.qct, xy).length > 0, dda: polysAt(D.dda, xy).length > 0,
         sewer: D.sewer ? polysAt(D.sewer, xy).length > 0 : null, water: D.water ? polysAt(D.water, xy).length > 0 : null,
         zCat: z ? z.properties.Category : null, zCode: z ? z.properties.Code : null,
@@ -1983,7 +1983,7 @@
     const got = await Promise.allSettled(names.map(getData));
     const D = Object.fromEntries(names.map((n, i) => [n, settled(got[i])]));
     if ($('#m-muni').value !== name) return;
-    const m = D.munis && D.munis.features.find((f) => f.properties.Name === name);
+    const m = D.munis && D.munis.features.find((f) => f.properties.Muni_Short_Name === name);
     if (!m) { host.innerHTML = '<p class="note">Municipal boundaries did not load.</p>'; return; }
     map.fitBounds(L.geoJSON(m).getBounds(), { padding: [20, 20] });
     showHighlight(m.geometry);
@@ -2131,7 +2131,7 @@
     $('#f-zoning').append(l);
   }
   getData('munis').then((fc) => {
-    const names = fc.features.map((f) => f.properties.Name).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    const names = fc.features.map((f) => f.properties.Muni_Short_Name).filter(Boolean).sort((a, b) => a.localeCompare(b));
     for (const sel of [$('#f-muni'), $('#m-muni')]) for (const n of names) sel.append(new Option(n, n));
   }).catch(() => { status('Municipal boundaries did not load; the municipality lists are empty.'); });
   /* Warm the small point layers the site summary uses, so the first click is quick. */
